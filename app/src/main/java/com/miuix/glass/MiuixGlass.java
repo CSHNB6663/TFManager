@@ -232,6 +232,20 @@ public class MiuixGlass extends FrameLayout {
         return this;
     }
 
+    /**
+     * 按当前 LOW_POWER 重新计算着色器并重绘。
+     * 让「玻璃特效」切换后无需重启 Activity 即可生效。
+     */
+    public void applyMode() {
+        mPath = null;
+        updateShaders();
+        if (getWidth() > 0 && getHeight() > 0) {
+            mPath = buildPath(getWidth(), getHeight());
+        }
+        invalidateOutline();
+        invalidate();
+    }
+
     public MiuixGlass paddingDp(int l, int t, int r, int b) {
         setPadding(MiuixTheme.dp(getContext(), l), MiuixTheme.dp(getContext(), t),
                 MiuixTheme.dp(getContext(), r), MiuixTheme.dp(getContext(), b));

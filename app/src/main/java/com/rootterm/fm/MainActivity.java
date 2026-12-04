@@ -270,6 +270,11 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 29) {
             w.setNavigationBarContrastEnforced(false);
         }
+        // 窗口底色与页面渐变同色系：任何过渡帧都不会露出黑色
+        try {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ThemeColors.BG_TOP));
+        } catch (Throwable ignored) {
+        }
     }
 
     private void updateSystemBars() {
@@ -683,6 +688,25 @@ public class MainActivity extends Activity {
                     });
         } catch (Throwable t) {
             AppLog.log("UI", "滚动磨砂监听挂载失败", t);
+        }
+    }
+
+    /** 递归把新的玻璃模式应用到界面里所有 MiuixGlass。 */
+    private void applyGlassModeToTree(View v) {
+        if (v == null) {
+            return;
+        }
+        if (v instanceof com.miuix.glass.MiuixGlass) {
+            try {
+                ((com.miuix.glass.MiuixGlass) v).applyMode();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                applyGlassModeToTree(g.getChildAt(i));
+            }
         }
     }
 
@@ -2097,10 +2121,9 @@ public class MainActivity extends Activity {
                                     public void onPick(int index) {
                                         uiPrefs().edit().putInt("glass_mode", index).apply();
                                         com.miuix.glass.MiuixGlass.detectLowPower(MainActivity.this);
-                                        // 让特效设置全局生效（无闪屏重载）
-                                        finish();
-                                        startActivity(getIntent());
-                                        overridePendingTransition(0, 0);
+                                        // 原地重新应用材质，不重启界面（重启会闪屏且可能黑屏）
+                                        applyGlassModeToTree(getWindow().getDecorView());
+                                        toast("玻璃特效：" + GLASS_MODE_NAMES[index]);
                                     }
                                 });
                     }
