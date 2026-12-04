@@ -150,12 +150,7 @@ public class MainActivity extends Activity {
         C_NAV_ACTIVE_BG = ThemeColors.ACCENT_CONTAINER;
         UiConfig.ACCENT = ThemeColors.ACCENT;
         UiConfig.ON_ACCENT = ThemeColors.ON_ACCENT;
-        // 重载后状态栏/导航栏颜色可能残留上一主题，这里统一重置
         setupWindow();
-        try {
-            updateSystemBars();
-        } catch (Throwable ignored) {
-        }
         android.view.View rootView = buildRoot();
         if (SplashView.shouldPlay(this) && Motion.LEVEL > 0) {
             startSplashThen(rootView);      // 先只显示动画，播完再进应用
@@ -686,25 +681,6 @@ public class MainActivity extends Activity {
                     });
         } catch (Throwable t) {
             AppLog.log("UI", "滚动磨砂监听挂载失败", t);
-        }
-    }
-
-    /** 递归把新的玻璃模式应用到界面里所有 MiuixGlass。 */
-    private void applyGlassModeToTree(View v) {
-        if (v == null) {
-            return;
-        }
-        if (v instanceof com.miuix.glass.MiuixGlass) {
-            try {
-                ((com.miuix.glass.MiuixGlass) v).applyMode();
-            } catch (Throwable ignored) {
-            }
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) {
-                applyGlassModeToTree(g.getChildAt(i));
-            }
         }
     }
 
@@ -2117,15 +2093,11 @@ public class MainActivity extends Activity {
                                 uiPrefs().getInt("glass_mode", 0), new OptionSheet.OnPick() {
                                     @Override
                                     public void onPick(int index) {
-                                        try {
-                                            uiPrefs().edit().putInt("glass_mode", index).apply();
-                                            com.miuix.glass.MiuixGlass.detectLowPower(MainActivity.this);
-                                            applyGlassModeToTree(getWindow().getDecorView());
-                                            toast("玻璃特效：" + GLASS_MODE_NAMES[index]);
-                                        } catch (Throwable t) {
-                                            AppLog.log("UI", "切换玻璃特效失败", t);
-                                            toast("已保存，下次打开 App 时生效");
-                                        }
+                                        // 只保存设置，下次冷启动生效。
+                                        // 不重启 Activity、不遍历视图树 —— 那两条路径
+                                        // 在部分机型上会黑屏或闪退，回退版一律不碰。
+                                        uiPrefs().edit().putInt("glass_mode", index).apply();
+                                        toast("已保存，重启 App 后生效");
                                     }
                                 });
                     }
