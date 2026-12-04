@@ -1,0 +1,323 @@
+package com.rootterm.fm;
+
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Build;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 应用内音乐播放器（单例）。
+ *
+ * <p>直接持有 {@link MediaPlayer}，播放本地文件；同时更新一条可操作的通知
+ * （上一首 / 暂停 / 下一首）。不做前台服务，App 被系统回收时播放随之停止。</p>
+ */
+public final class MusicPlayer {
+
+    public static final String ACTION_TOGGLE = "com.rootterm.fm.PLAY_TOGGLE";
+    public static final String ACTION_NEXT = "com.rootterm.fm.PLAY_NEXT";
+    public static final String ACTION_PREV = "com.rootterm.fm.PLAY_PREV";
+    public static final String ACTION_STOP = "com.rootterm.fm.PLAY_STOP";
+
+    private static final String CHANNEL_ID = "playback";
+    private static final int NOTIF_ID = 0x7F01;
+
+    /** 播放状态回调。 */
+    public interface Listener {
+        void onStateChanged();
+    }
+
+    private static MusicPlayer sInstance;
+
+    private final List<File> mQueue = new ArrayList<File>();
+    private int mIndex = -1;
+    private MediaPlayer mPlayer;
+    private boolean mPreparing;
+    private Listener mListener;
+
+    private MusicPlayer() {
+    }
+
+    public static synchronized MusicPlayer get() {
+        if (sInstance == null) {
+            sInstance = new MusicPlayer();
+        }
+        return sInstance;
+    }
+
+    public void setListener(Listener l) {
+        mListener = l;
+    }
+
+    public boolean isPlaying() {
+        try {
+            return mPlayer != null && mPlayer.isPlaying();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public File current() {
+        if (mIndex < 0 || mIndex >= mQueue.size()) {
+            return null;
+        }
+        return mQueue.get(mIndex);
+    }
+
+    public int index() {
+        return mIndex;
+    }
+
+    public List<File> queue() {
+        return mQueue;
+    }
+
+    public int position() {
+        try {
+            return mPlayer == null ? 0 : mPlayer.getCurrentPosition();
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    public int duration() {
+        try {
+            return mPlayer == null ? 0 : mPlayer.getDuration();
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** 播放队列中的第 index 首。 */
+    public void play(List<File> list, int index) {
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        mQueue.clear();
+        mQueue.addAll(list);
+        mIndex = Math.max(0, Math.min(index, mQueue.size() - 1));
+        open();
+    }
+
+    /** 暂停 / 继续。 */
+    public void toggle() {
+        try {
+            if (mPlayer == null) {
+                if (!mQueue.isEmpty()) {
+                    open();
+                }
+                return;
+            }
+            if (mPlayer.isPlaying()) {
+                mPlayer.pause();
+            } else {
+                mPlayer.start();
+            }
+            notifyState();
+        } catch (Throwable t) {
+            AppLog.log("PLAY", "toggle 失败", t);
+        }
+    }
+
+    public void next() {
+        if (mQueue.isEmpty()) {
+            return;
+        }
+        mIndex = (mIndex + 1) % mQueue.size();
+        open();
+    }
+
+    public void prev() {
+        if (mQueue.isEmpty()) {
+            return;
+        }
+        mIndex = (mIndex - 1 + mQueue.size()) % mQueue.size();
+        open();
+    }
+
+    public void seekTo(int ms) {
+        try {
+            if (mPlayer != null) {
+                mPlayer.seekTo(Math.max(0, ms));
+                notifyState();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public void stop() {
+        try {
+            if (mPlayer != null) {
+                mPlayer.stop();
+                mPlayer.release();
+            }
+        } catch (Throwable ignored) {
+        }
+        mPlayer = null;
+        notifyState();
+        try {
+            NotificationManager nm = (NotificationManager) appCtx
+                    .getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(NOTIF_ID);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // ------------------------------------------------------------ 内部
+
+    private Context appCtx;
+
+    /** 由 MainActivity 初始化，供通知使用。 */
+    public void attach(Context c) {
+        if (c != null) {
+            appCtx = c.getApplicationContext();
+        }
+    }
+
+    private void open() {
+        final File f = current();
+        if (f == null || !f.isFile()) {
+            return;
+        }
+        mPreparing = true;
+        try {
+            if (mPlayer != null) {
+                mPlayer.release();
+                mPlayer = null;
+            }
+            mPlayer = new MediaPlayer();
+            mPlayer.setDataSource(appCtx == null ? null : appCtx, Uri.fromFile(f));
+            mPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                @Override
+                public void onPrepared(MediaPlayer mp) {
+                    mPreparing = false;
+                    try {
+                        mp.start();
+                    } catch (Throwable ignored) {
+                    }
+                    notifyState();
+                }
+            });
+            mPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer mp) {
+                    next();
+                }
+            });
+            mPlayer.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override
+                public boolean onError(MediaPlayer mp, int what, int extra) {
+                    AppLog.log("PLAY", "播放失败 what=" + what + " extra=" + extra);
+                    mPreparing = false;
+                    notifyState();
+                    return true;
+                }
+            });
+            mPlayer.prepareAsync();
+            AppLog.log("PLAY", "打开 " + f.getName());
+        } catch (Throwable t) {
+            mPreparing = false;
+            AppLog.log("PLAY", "打开失败 " + f.getName(), t);
+            return;
+        }
+        notifyState();
+    }
+
+    private void notifyState() {
+        if (mListener != null) {
+            try {
+                mListener.onStateChanged();
+            } catch (Throwable ignored) {
+            }
+        }
+        postNotification();
+    }
+
+    private void postNotification() {
+        if (appCtx == null) {
+            return;
+        }
+        File cur = current();
+        if (cur == null) {
+            return;
+        }
+        try {
+            NotificationManager nm = (NotificationManager)
+                    appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "音乐播放",
+                        NotificationManager.IMPORTANCE_LOW);
+                ch.setShowBadge(false);
+                nm.createNotificationChannel(ch);
+            }
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new android.app.Notification.Builder(appCtx, CHANNEL_ID)
+                    : new android.app.Notification.Builder(appCtx);
+            b.setContentTitle(cleanName(cur.getName()))
+                    .setContentText(isPlaying() ? "正在播放" : "已暂停")
+                    .setSmallIcon(android.R.drawable.ic_media_play)
+                    .setOngoing(isPlaying())
+                    .setOnlyAlertOnce(true);
+
+            b.addAction(new android.app.Notification.Action.Builder(
+                    android.R.drawable.ic_media_previous, "上一首",
+                    actionIntent(ACTION_PREV)).build());
+            b.addAction(new android.app.Notification.Action.Builder(
+                    isPlaying() ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                    isPlaying() ? "暂停" : "播放",
+                    actionIntent(ACTION_TOGGLE)).build());
+            b.addAction(new android.app.Notification.Action.Builder(
+                    android.R.drawable.ic_media_next, "下一首",
+                    actionIntent(ACTION_NEXT)).build());
+
+            nm.notify(NOTIF_ID, b.build());
+        } catch (Throwable t) {
+            AppLog.log("PLAY", "通知失败", t);
+        }
+    }
+
+    private PendingIntent actionIntent(String action) {
+        Intent i = new Intent(appCtx, PlaybackReceiver.class);
+        i.setAction(action);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getBroadcast(appCtx, action.hashCode(), i, flags);
+    }
+
+    /** "歌手 - 歌名.mp3" → "歌手 · 歌名"。 */
+    static String cleanName(String fileName) {
+        if (fileName == null) {
+            return "";
+        }
+        String n = fileName;
+        int dot = n.lastIndexOf('.');
+        if (dot > 0) {
+            n = n.substring(0, dot);
+        }
+        return n.trim();
+    }
+
+    /** 解析 "歌手 - 歌名"。 */
+    static String[] splitName(String fileName) {
+        String n = cleanName(fileName);
+        int i = n.indexOf(" - ");
+        if (i > 0) {
+            return new String[]{n.substring(0, i).trim(), n.substring(i + 3).trim()};
+        }
+        return new String[]{"", n};
+    }
+}

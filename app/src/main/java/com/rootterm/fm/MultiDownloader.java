@@ -52,6 +52,40 @@ public final class MultiDownloader {
     }
 
     /**
+     * 按镜像顺序尝试下载（用于 GitHub 更新包）。
+     * 全部失败时抛出最后一次的异常。
+     */
+    public static boolean downloadWithMirrors(String url, File out, int threads, Progress p)
+            throws Exception {
+        Throwable last = null;
+        for (String cand : Mirrors.downloadOrder(url)) {
+            try {
+                if (out.exists() && !out.delete()) {
+                    // 删不掉就换个文件名，避免写入旧内容
+                    out = new File(out.getParentFile(), out.getName() + ".part");
+                }
+                boolean ok = download(cand, out, threads, p);
+                if (ok) {
+                    if (!cand.equals(url)) {
+                        AppLog.log("DL", "镜像命中: " + cand);
+                    }
+                    return true;
+                }
+            } catch (Throwable t) {
+                last = t;
+                AppLog.log("DL", "下载失败(" + (cand.equals(url) ? "原始" : "镜像") + "): " + t.getMessage());
+            }
+        }
+        if (last != null) {
+            if (last instanceof Exception) {
+                throw (Exception) last;
+            }
+            throw new Exception(last.toString());
+        }
+        return false;
+    }
+
+    /**
      * 带凭证下载。VIP 曲目的 CDN 会校验 Cookie/Referer，
      * 不带上登录态就只能拿到 403 或错误页。
      */

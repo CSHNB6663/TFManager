@@ -87,6 +87,8 @@ public class MainActivity extends Activity {
 
     private MiuixNavBar mMiuixNav;
     private View mNavContainer;
+    /** 本地音乐库面板（懒建）。 */
+    private MusicLibraryPanel mLibraryPanel;
     private PartitionPanel mPartPanel;
     private android.content.BroadcastReceiver mUsbReceiver;
     private boolean mForceUpdateShown;
@@ -141,6 +143,7 @@ public class MainActivity extends Activity {
         // 固定玻璃配色（已移除 Monet 动态取色）
         ThemeColors.init(this);
         Motion.loadLevel(this);
+        com.miuix.glass.MiuixGlass.detectLowPower(this);
         JankMonitor.start();
         C_BG = ThemeColors.SURFACE;
         C_ACCENT = ThemeColors.ACCENT;
@@ -384,7 +387,8 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         mHomePage = buildHomePage();
-        mSettingsPage = buildSettingsPage();
+        // 设置页懒加载：首次进入「设置」才构建，缩短冷启动时间
+        mSettingsPage = null;
 
         // 分区页
         mPartCard = new FrameLayout(this);
@@ -398,7 +402,8 @@ public class MainActivity extends Activity {
 
         mPages.addView(mHomePage, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        mPages.addView(mSettingsPage, new FrameLayout.LayoutParams(
+        // 设置页占位，真正内容在首次切到该页时构建
+        mPages.addView(ensureSettingsPage(), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 全屏终端（覆盖整个页面区）
@@ -679,6 +684,63 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 设置页懒加载：第一次需要时才构建内容。 */
+    private LinearLayout ensureSettingsPage() {
+        if (mSettingsPage == null) {
+            long t0 = System.currentTimeMillis();
+            mSettingsPage = buildSettingsPage();
+            AppLog.log("UI", "设置页构建耗时 " + (System.currentTimeMillis() - t0) + "ms");
+        }
+        return mSettingsPage;
+    }
+
+    /** 打开本地音乐库（全屏浮层，隐藏底栏）。 */
+    private void openMusicLibrary() {
+        try {
+            if (mNavContainer == null) {
+                return;
+            }
+            ViewGroup host = (ViewGroup) mNavContainer.getParent();
+            if (host == null) {
+                return;
+            }
+            if (mLibraryPanel == null) {
+                mLibraryPanel = new MusicLibraryPanel(this);
+                mLibraryPanel.setOnClose(new Runnable() {
+                    @Override
+                    public void run() {
+                        closeMusicLibrary();
+                    }
+                });
+            }
+            MusicPlayer.get().attach(this);
+            if (mLibraryPanel.getParent() == null) {
+                host.addView(mLibraryPanel, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            mLibraryPanel.setVisibility(View.VISIBLE);
+            mLibraryPanel.bringToFront();
+            mLibraryPanel.refresh();
+            mNavContainer.setVisibility(View.GONE);
+            applyStatusBarPadding(mLibraryPanel);
+            AppLog.log("MUSIC", "打开本地音乐库");
+        } catch (Throwable t) {
+            AppLog.log("MUSIC", "打开音乐库失败", t);
+            toast("打开失败：" + t.getMessage());
+        }
+    }
+
+    private void closeMusicLibrary() {
+        if (mLibraryPanel != null) {
+            mLibraryPanel.setVisibility(View.GONE);
+        }
+        if (mNavContainer != null) {
+            mNavContainer.setVisibility(View.VISIBLE);
+        }
+        updateSystemBars();
+    }
+
     private int resId(String name) {
         return getResources().getIdentifier(name, "drawable", getPackageName());
     }
@@ -720,6 +782,9 @@ public class MainActivity extends Activity {
         try {
         if (tab == TAB_FILES) {
             ensureFiles();
+        }
+        if (tab == TAB_SETTINGS) {
+            ensureSettingsPage();
         }
         if (tab == TAB_PART && mPartPanel != null) {
             mPartPanel.loadPartitions(false);
@@ -1568,7 +1633,7 @@ public class MainActivity extends Activity {
                     out = new java.io.File(dir, "TFManager-update.apk");
 
                     final java.io.File target = out;
-                    MultiDownloader.download(url, target, 6, new MultiDownloader.Progress() {
+                    MultiDownloader.downloadWithMirrors(url, target, 6, new MultiDownloader.Progress() {
                         @Override
                         public void onProgress(final long d, final long t) {
                             final long now = System.currentTimeMillis();
@@ -2034,6 +2099,18 @@ public class MainActivity extends Activity {
                     }
                 });
         page.addView(look.build());
+
+        // ---------------- 音乐 ----------------
+        page.addView(gap(14));
+        MiuixPreference.Group music = MiuixPreference.group(this, "音乐");
+        music.clickRow("本地音乐库", "扫描下载目录里的音频，内置播放器", "",
+                new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        openMusicLibrary();
+                    }
+                });
+        page.addView(music.build());
 
         // ---------------- 状态栏常驻 ----------------
         page.addView(gap(14));
@@ -3129,7 +3206,25 @@ public class MainActivity extends Activity {
         });
         box.addView(plBtn, plp);
 
+
         final android.app.Dialog[] holder = new android.app.Dialog[1];
+
+        TextView libBtn = UiConfig.button(this, "本地音乐库", false);
+        libBtn.setSingleLine(true);
+        libBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+        llp.topMargin = dp(8);
+        libBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                openMusicLibrary();
+            }
+        });
+        box.addView(libBtn, llp);
 
         btnNe.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -3255,7 +3350,8 @@ public class MainActivity extends Activity {
         try {
             if (mSettingsPage != null && mPages != null) {
                 int idx = mPages.indexOfChild(mSettingsPage);
-                mSettingsPage = buildSettingsPage();
+                // 设置页懒加载：首次进入「设置」才构建，缩短冷启动时间
+        mSettingsPage = null;
                 if (idx >= 0) {
                     mPages.removeViewAt(idx);
                 }

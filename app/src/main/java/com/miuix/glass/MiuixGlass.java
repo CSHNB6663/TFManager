@@ -52,6 +52,33 @@ public class MiuixGlass extends FrameLayout {
     private View mBackdropSource;
     private boolean mAutoBackdrop;
 
+    /**
+     * 低配模式：关闭折射与镜面高光，只保留染色 + 棱边。
+     * 中低端机上这几层着色器是主要开销，关掉后滚动明显顺滑。
+     */
+    public static volatile boolean LOW_POWER;
+
+    /** 依据设备内存自动判定低配（4GB 以下视为低配）。 */
+    public static void detectLowPower(Context c) {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager)
+                    c.getSystemService(Context.ACTIVITY_SERVICE);
+            boolean lowRam = am != null && am.isLowRamDevice();
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            if (am != null) {
+                am.getMemoryInfo(mi);
+            }
+            long totalMb = mi.totalMem / (1024L * 1024L);
+            LOW_POWER = lowRam || totalMem(mi) < 4096;
+            android.util.Log.i("MiuixGlass", "低配模式=" + LOW_POWER + " totalMemMb=" + totalMb + " lowRam=" + lowRam);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static long totalMem(android.app.ActivityManager.MemoryInfo mi) {
+        return mi.totalMem / (1024L * 1024L);
+    }
+
     public MiuixGlass(Context c) {
         super(c);
         setWillNotDraw(false);
@@ -315,10 +342,22 @@ public class MiuixGlass extends FrameLayout {
         }
         mTintPaint.setShader(new LinearGradient(0, 0, 0, h,
                 mMaterial.tintTop, mMaterial.tintBottom, Shader.TileMode.CLAMP));
-        mSpecPaint.setShader(new LinearGradient(0, 0, w * 0.95f, h * 0.55f,
-                mMaterial.specular, 0x00FFFFFF, Shader.TileMode.CLAMP));
-        mRefractPaint.setShader(new LinearGradient(0, h * 0.35f, w, h,
-                0x00FFFFFF, mMaterial.refraction, Shader.TileMode.CLAMP));
+        if (LOW_POWER) {
+            mSpecPaint.setShader(null);
+            mSpecPaint.setAlpha(0);
+        } else {
+            mSpecPaint.setAlpha(255);
+            mSpecPaint.setShader(new LinearGradient(0, 0, w * 0.95f, h * 0.55f,
+                    mMaterial.specular, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        }
+        if (LOW_POWER) {
+            mRefractPaint.setShader(null);
+            mRefractPaint.setAlpha(0);
+        } else {
+            mRefractPaint.setAlpha(255);
+            mRefractPaint.setShader(new LinearGradient(0, h * 0.35f, w, h,
+                    0x00FFFFFF, mMaterial.refraction, Shader.TileMode.CLAMP));
+        }
     }
 
     @Override
@@ -330,8 +369,8 @@ public class MiuixGlass extends FrameLayout {
         }
 
 
-        // 1) 磨砂底（裁到超椭圆内）
-        if (mBackdrop != null && !mBackdrop.isRecycled()) {
+        // 1) 磨砂底（低配模式直接跳过：位图绘制 + clip 是主要开销）
+        if (!LOW_POWER && mBackdrop != null && !mBackdrop.isRecycled()) {
             canvas.save();
             canvas.clipPath(mPath);
             mSrc.set(0, 0, mBackdrop.getWidth(), mBackdrop.getHeight());

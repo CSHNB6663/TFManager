@@ -61,6 +61,36 @@ public final class UpdateChecker {
     }
 
     private static Result doCheck(String feedUrl) {
+        if (feedUrl == null || feedUrl.trim().isEmpty()) {
+            Result r = new Result();
+            r.error = "未设置更新源";
+            return r;
+        }
+        // GitHub 在国内常被墙，依次尝试原始地址与各镜像
+        Result last = null;
+        for (String cand : Mirrors.variants(feedUrl)) {
+            Result r = doCheckOnce(cand, feedUrl);
+            if (r.ok) {
+                if (!cand.equals(feedUrl)) {
+                    AppLog.log("UPDATE", "镜像命中: " + host(cand));
+                }
+                return r;
+            }
+            last = r;
+        }
+        return last == null ? new Result() : last;
+    }
+
+    private static String host(String url) {
+        try {
+            java.net.URL u = new java.net.URL(url);
+            return u.getHost();
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    private static Result doCheckOnce(String feedUrl, String originalFeed) {
         Result r = new Result();
         if (feedUrl == null || feedUrl.trim().isEmpty()) {
             r.error = "未设置更新源";
@@ -116,6 +146,7 @@ public final class UpdateChecker {
                 r.error = "无法解析更新信息";
                 return r;
             }
+            // downloadUrl 若是通过镜像取到的，保持原样即可（镜像同样转发下载）
             r.ok = true;
             return r;
         } catch (Throwable t) {

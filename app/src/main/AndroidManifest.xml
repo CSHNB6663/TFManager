@@ -80,6 +80,10 @@
             android:grantUriPermissions="true" />
 
         <receiver
+            android:name=".PlaybackReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".BootReceiver"
             android:enabled="true"
             android:exported="true">
