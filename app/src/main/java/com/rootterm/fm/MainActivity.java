@@ -150,7 +150,9 @@ public class MainActivity extends Activity {
         C_NAV_ACTIVE_BG = ThemeColors.ACCENT_CONTAINER;
         UiConfig.ACCENT = ThemeColors.ACCENT;
         UiConfig.ON_ACCENT = ThemeColors.ON_ACCENT;
+        // 重载后状态栏/导航栏颜色可能残留上一主题，这里统一重置
         setupWindow();
+        updateSystemBars();
         android.view.View rootView = buildRoot();
         if (SplashView.shouldPlay(this) && Motion.LEVEL > 0) {
             startSplashThen(rootView);      // 先只显示动画，播完再进应用
@@ -2095,7 +2097,10 @@ public class MainActivity extends Activity {
                                     public void onPick(int index) {
                                         uiPrefs().edit().putInt("glass_mode", index).apply();
                                         com.miuix.glass.MiuixGlass.detectLowPower(MainActivity.this);
-                                        recreate();     // 让特效设置全局生效
+                                        // 让特效设置全局生效（无闪屏重载）
+                                        finish();
+                                        startActivity(getIntent());
+                                        overridePendingTransition(0, 0);
                                     }
                                 });
                     }
