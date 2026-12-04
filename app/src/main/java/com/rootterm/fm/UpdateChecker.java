@@ -68,8 +68,13 @@ public final class UpdateChecker {
         }
         // GitHub 在国内常被墙，依次尝试原始地址与各镜像
         Result last = null;
+        int idx = 0;
         for (String cand : Mirrors.variants(feedUrl)) {
-            Result r = doCheckOnce(cand, feedUrl);
+            // 原始地址给足时间；镜像快速失败，避免国内被墙时长时间等待
+            int connectMs = idx == 0 ? 6000 : 3500;
+            int readMs = idx == 0 ? 9000 : 6000;
+            Result r = doCheckOnce(cand, feedUrl, connectMs, readMs);
+            idx++;
             if (r.ok) {
                 if (!cand.equals(feedUrl)) {
                     AppLog.log("UPDATE", "镜像命中: " + host(cand));
@@ -90,7 +95,8 @@ public final class UpdateChecker {
         }
     }
 
-    private static Result doCheckOnce(String feedUrl, String originalFeed) {
+    private static Result doCheckOnce(String feedUrl, String originalFeed,
+                                      int connectMs, int readMs) {
         Result r = new Result();
         if (feedUrl == null || feedUrl.trim().isEmpty()) {
             r.error = "未设置更新源";
@@ -100,8 +106,8 @@ public final class UpdateChecker {
         try {
             URL u = new URL(feedUrl.trim());
             conn = (HttpURLConnection) u.openConnection();
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(15000);
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
             conn.setRequestProperty("User-Agent", "TFManager/" + AppVersion.NAME);
             conn.setRequestProperty("Accept", "application/json");
             int code = conn.getResponseCode();

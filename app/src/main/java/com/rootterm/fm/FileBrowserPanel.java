@@ -1183,18 +1183,44 @@ public class FileBrowserPanel extends LinearLayout {
             }
         }
 
+        /**
+         * 资源 id 与 Drawable 都做缓存。
+         *
+         * <p>getIdentifier 是带字符串解析的反射式查表，列表里每行都调一次
+         * 在文件多的目录里开销明显；同一个图标又会被反复实例化。</p>
+         */
+        private static final java.util.HashMap<String, Integer> sIdCache =
+                new java.util.HashMap<String, Integer>();
+        private static final java.util.HashMap<Integer, Drawable.ConstantState> sDrawableCache =
+                new java.util.HashMap<Integer, Drawable.ConstantState>();
+
         private Drawable loadGlyph(int t) {
             String name = glyphResName(t);
             if (name == null) {
                 return null;
             }
             try {
-                int id = getContext().getResources().getIdentifier(name, "drawable",
-                        getContext().getPackageName());
+                Integer cached = sIdCache.get(name);
+                int id;
+                if (cached != null) {
+                    id = cached;
+                } else {
+                    id = getContext().getResources().getIdentifier(name, "drawable",
+                            getContext().getPackageName());
+                    sIdCache.put(name, id);
+                }
                 if (id == 0) {
                     return null;
                 }
-                return getContext().getResources().getDrawable(id, null);
+                Drawable.ConstantState cs = sDrawableCache.get(id);
+                if (cs != null) {
+                    return cs.newDrawable(getContext().getResources());
+                }
+                Drawable d = getContext().getResources().getDrawable(id, null);
+                if (d != null && d.getConstantState() != null) {
+                    sDrawableCache.put(id, d.getConstantState());
+                }
+                return d;
             } catch (Throwable ignored) {
                 return null;
             }

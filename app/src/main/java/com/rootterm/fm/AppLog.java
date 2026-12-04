@@ -31,6 +31,10 @@ public final class AppLog {
             new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US);
 
     private static File sDir;
+    /** 复用的输出流：避免每行日志都 open/close 一次文件。 */
+    private static FileOutputStream sOut;
+    private static File sOutFile;
+    private static long sWritten;
     private static volatile boolean sInited;
 
     private AppLog() {
@@ -111,43 +115,73 @@ public final class AppLog {
         synchronized (LOCK) {
             try {
                 File f = new File(sDir, "app.log");
-                if (f.length() > MAX_BYTES) {
-                    // 简单轮转：保留后半段
-                    byte[] keep = new byte[(int) (MAX_BYTES / 2)];
-                    RandomAccessFile raf = new RandomAccessFile(f, "r");
-                    try {
-                        raf.seek(f.length() - keep.length);
-                        raf.readFully(keep);
-                    } finally {
-                        try {
-                            raf.close();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    FileOutputStream fo = new FileOutputStream(f, false);
-                    try {
-                        fo.write("--- 日志已轮转 ---\n".getBytes("UTF-8"));
-                        fo.write(keep);
-                    } finally {
-                        try {
-                            fo.close();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }
                 String line = TS.format(new Date()) + " [" + tag + "] " + msg + "\n";
-                FileOutputStream fo = new FileOutputStream(f, true);
-                try {
-                    fo.write(line.getBytes("UTF-8"));
-                } finally {
-                    try {
-                        fo.close();
-                    } catch (Throwable ignored) {
-                    }
+                byte[] bytes = line.getBytes("UTF-8");
+
+                // 打开（或复用）输出流：之前每行都 new FileOutputStream 并 close，
+                // 终端频繁输出时开销明显
+                if (sOut == null || sOutFile == null || !sOutFile.equals(f)) {
+                    closeQuietly();
+                    sOut = new FileOutputStream(f, true);
+                    sOutFile = f;
+                    sWritten = f.length();
+                }
+                sOut.write(bytes);
+                sOut.flush();
+                sWritten += bytes.length;
+
+                // 只在累计写入较多时才检查轮转，避免每行 stat 一次
+                if (sWritten > MAX_BYTES) {
+                    rotate(f);
                 }
             } catch (Throwable ignored) {
             }
         }
+    }
+
+    /** 简单轮转：保留后半段。 */
+    private static void rotate(File f) {
+        try {
+            closeQuietly();
+            long len = f.length();
+            if (len <= MAX_BYTES) {
+                return;
+            }
+            byte[] keep = new byte[(int) (MAX_BYTES / 2)];
+            RandomAccessFile raf = new RandomAccessFile(f, "r");
+            try {
+                raf.seek(len - keep.length);
+                raf.readFully(keep);
+            } finally {
+                try {
+                    raf.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            FileOutputStream fo = new FileOutputStream(f, false);
+            try {
+                fo.write("--- 日志已轮转 ---\n".getBytes("UTF-8"));
+                fo.write(keep);
+            } finally {
+                try {
+                    fo.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            sWritten = f.length();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void closeQuietly() {
+        if (sOut != null) {
+            try {
+                sOut.close();
+            } catch (Throwable ignored) {
+            }
+        }
+        sOut = null;
+        sOutFile = null;
     }
 
     /** 记录异常。 */

@@ -2084,6 +2084,22 @@ public class MainActivity extends Activity {
         look.infoRow("界面风格", "Miuix（玻璃）");
         look.infoRow("语言", "跟随系统");
         look.infoRow("主题配色", "固定玻璃蓝");
+        final int glassMode = uiPrefs().getInt("glass_mode", 0);
+        look.clickRow("玻璃特效", "自动 / 流畅（关闭折射磨砂）/ 完整", glassModeName(glassMode),
+                new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        OptionSheet.show(MainActivity.this, v, GLASS_MODE_NAMES,
+                                uiPrefs().getInt("glass_mode", 0), new OptionSheet.OnPick() {
+                                    @Override
+                                    public void onPick(int index) {
+                                        uiPrefs().edit().putInt("glass_mode", index).apply();
+                                        com.miuix.glass.MiuixGlass.detectLowPower(MainActivity.this);
+                                        recreate();     // 让特效设置全局生效
+                                    }
+                                });
+                    }
+                });
         look.clickRow("动画效果", "页面切换 / 弹窗 / 启动动画", animLevelName(Motion.LEVEL),
                 new MiuixPreference.OnClick() {
                     @Override
@@ -3300,6 +3316,16 @@ public class MainActivity extends Activity {
     }
 
     /** 平台显示名。 */
+    /** 玻璃特效档位。 */
+    private static final String[] GLASS_MODE_NAMES = {"自动", "流畅（关闭特效）", "完整特效"};
+
+    private static String glassModeName(int mode) {
+        if (mode == 1) {
+            return "流畅";
+        }
+        return mode == 2 ? "完整" : "自动";
+    }
+
     /** 动画档位名称（下拉浮层与摘要共用）。 */
     private static final String[] ANIM_LEVEL_NAMES = {"关闭（最快）", "轻柔（推荐）", "完整（带弹性）"};
 

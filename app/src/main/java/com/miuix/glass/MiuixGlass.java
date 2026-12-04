@@ -58,8 +58,28 @@ public class MiuixGlass extends FrameLayout {
      */
     public static volatile boolean LOW_POWER;
 
-    /** 依据设备内存自动判定低配（4GB 以下视为低配）。 */
+    /**
+     * 依据设备内存自动判定低配，也接受用户手动指定。
+     *
+     * <p>偏好键 {@code glass_mode}：0 自动、1 强制流畅（低配）、2 强制完整特效。</p>
+     */
     public static void detectLowPower(Context c) {
+        int mode = 0;
+        try {
+            mode = c.getSharedPreferences("ui", Context.MODE_PRIVATE)
+                    .getInt("glass_mode", 0);
+        } catch (Throwable ignored) {
+        }
+        if (mode == 1) {
+            LOW_POWER = true;
+            android.util.Log.i("MiuixGlass", "低配模式=用户强制开启");
+            return;
+        }
+        if (mode == 2) {
+            LOW_POWER = false;
+            android.util.Log.i("MiuixGlass", "低配模式=用户强制关闭");
+            return;
+        }
         try {
             android.app.ActivityManager am = (android.app.ActivityManager)
                     c.getSystemService(Context.ACTIVITY_SERVICE);
@@ -299,7 +319,8 @@ public class MiuixGlass extends FrameLayout {
     /** 内容变化后手动刷新一帧磨砂底（廉价：低分辨率 + 1 次模糊）。 */
     public void refreshBackdrop() {
         View src = mBackdropSource;
-        if (src == null || getWindowToken() == null) {
+        // 低配模式不做磨砂，直接跳过整页软件绘制
+        if (LOW_POWER || src == null || getWindowToken() == null) {
             return;
         }
         post(new Runnable() {
