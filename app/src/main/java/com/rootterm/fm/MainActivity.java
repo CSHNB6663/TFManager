@@ -721,7 +721,15 @@ public class MainActivity extends Activity {
             }
             mLibraryPanel.setVisibility(View.VISIBLE);
             mLibraryPanel.bringToFront();
-            mLibraryPanel.refresh();
+            // 先让面板上屏，再扫目录+建行，避免打开瞬间的掉帧
+            mLibraryPanel.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (mLibraryPanel != null) {
+                        mLibraryPanel.refreshAsync();
+                    }
+                }
+            });
             mNavContainer.setVisibility(View.GONE);
             applyStatusBarPadding(mLibraryPanel);
             AppLog.log("MUSIC", "打开本地音乐库");
@@ -822,7 +830,7 @@ public class MainActivity extends Activity {
                 if (Motion.LEVEL >= 2) {
                     anim.scaleX(0.97f).scaleY(0.97f);
                 }
-                anim.withLayer().withEndAction(new Runnable() {
+                anim.withEndAction(new Runnable() {
                     @Override
                     public void run() {
                         if (old != mLastShownPage) {

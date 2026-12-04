@@ -87,7 +87,6 @@ public class MusicLibraryPanel extends FrameLayout implements MusicPlayer.Listen
 
         MusicPlayer.get().attach(c);
         MusicPlayer.get().setListener(this);
-        refresh();
         onStateChanged();
     }
 
@@ -126,7 +125,7 @@ public class MusicLibraryPanel extends FrameLayout implements MusicPlayer.Listen
         refresh.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                refresh();
+                refreshAsync();
             }
         });
         bar.addView(refresh);
@@ -227,6 +226,61 @@ public class MusicLibraryPanel extends FrameLayout implements MusicPlayer.Listen
 
     // ------------------------------------------------------------ 列表
 
+    /** 后台扫描目录，回主线程建行（避免打开瞬间掉帧）。 */
+    public void refreshAsync() {
+        if (mScanning) {
+            return;
+        }
+        mScanning = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<File> found = scanDirs();
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        mScanning = false;
+                        mTracks.clear();
+                        mTracks.addAll(found);
+                        rebuildList();
+                    }
+                });
+            }
+        }, "music-scan").start();
+    }
+
+    private boolean mScanning;
+
+    private List<File> scanDirs() {
+        List<File> out = new ArrayList<File>();
+        for (String dir : DIRS) {
+            File d = new File(dir);
+            File[] fs = d.listFiles();
+            if (fs == null) {
+                continue;
+            }
+            for (File f : fs) {
+                if (!f.isFile()) {
+                    continue;
+                }
+                String n = f.getName().toLowerCase();
+                for (String e : EXTS) {
+                    if (n.endsWith(e)) {
+                        if (!out.contains(f)) {
+                            out.add(f);
+                        }
+                        break;
+                    }
+                }
+            }
+            if (!out.isEmpty() && !"/sdcard/Download".equals(dir)) {
+                break;
+            }
+        }
+        Collections_sort(out);
+        return out;
+    }
+
     /** 重新扫描目录。 */
     public void refresh() {
         mTracks.clear();
@@ -321,6 +375,39 @@ public class MusicLibraryPanel extends FrameLayout implements MusicPlayer.Listen
     }
 
     // ------------------------------------------------------------ 状态同步
+
+    /** 播放进度定时刷新（仅在可见且播放时，开销极小）。 */
+    private final Runnable mTick = new Runnable() {
+        @Override
+        public void run() {
+            MusicPlayer p = MusicPlayer.get();
+            if (getVisibility() == View.VISIBLE && p.isPlaying()) {
+                File cur = p.current();
+                if (cur != null) {
+                    int dur = p.duration();
+                    int pos = p.position();
+                    if (!mUserSeeking && dur > 0) {
+                        mSeek.setProgress(Math.max(0, Math.min(1000, pos * 1000 / dur)));
+                    }
+                    mNowTime.setText(fmt(pos) + " / " + fmt(dur));
+                }
+                postDelayed(this, 500);
+            }
+        }
+    };
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        removeCallbacks(mTick);
+        postDelayed(mTick, 500);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(mTick);
+        super.onDetachedFromWindow();
+    }
 
     @Override
     public void onStateChanged() {

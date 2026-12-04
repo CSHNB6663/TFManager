@@ -40,6 +40,15 @@ public final class MusicPlayer {
     private int mIndex = -1;
     private MediaPlayer mPlayer;
     private boolean mPreparing;
+    /**
+     * 播放器准备线程。
+     *
+     * <p>{@code setDataSource} + {@code prepareAsync} 都会做磁盘 IO 和探测，
+     * 之前在 UI 线程调用，日志里切歌瞬间出现过 max=442ms 的掉帧。放到专用
+     * 线程后主线程不再被阻塞。</p>
+     */
+    private android.os.HandlerThread mIoThread;
+    private android.os.Handler mIo;
     private Listener mListener;
 
     private MusicPlayer() {
@@ -189,14 +198,57 @@ public final class MusicPlayer {
             return;
         }
         mPreparing = true;
+        final Context ctx = appCtx;
+        if (ctx == null) {
+            return;
+        }
+        // 先释放旧实例（这一步很快，留在当前线程即可）
         try {
             if (mPlayer != null) {
                 mPlayer.release();
                 mPlayer = null;
             }
-            mPlayer = new MediaPlayer();
-            mPlayer.setDataSource(appCtx == null ? null : appCtx, Uri.fromFile(f));
-            mPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+        } catch (Throwable ignored) {
+        }
+        ensureIo();
+        final int token = ++mOpenToken;
+        mIo.post(new Runnable() {
+            @Override
+            public void run() {
+                openOnIo(ctx, f, token);
+            }
+        });
+        notifyState();
+    }
+
+    private int mOpenToken;
+
+    private void ensureIo() {
+        if (mIo != null) {
+            return;
+        }
+        try {
+            mIoThread = new android.os.HandlerThread("music-player");
+            mIoThread.start();
+            mIo = new android.os.Handler(mIoThread.getLooper());
+        } catch (Throwable t) {
+            AppLog.log("PLAY", "IO 线程创建失败", t);
+        }
+    }
+
+    private void openOnIo(Context ctx, final File f, final int token) {
+        if (token != mOpenToken) {
+            return;   // 已被更新的请求取代
+        }
+        try {
+            final MediaPlayer mp = new MediaPlayer();
+            mp.setDataSource(ctx, Uri.fromFile(f));
+            if (token != mOpenToken) {
+                mp.release();
+                return;
+            }
+            mPlayer = mp;
+            mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 @Override
                 public void onPrepared(MediaPlayer mp) {
                     mPreparing = false;
@@ -204,7 +256,7 @@ public final class MusicPlayer {
                         mp.start();
                     } catch (Throwable ignored) {
                     }
-                    notifyState();
+                    postState();
                 }
             });
             mPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
@@ -213,23 +265,35 @@ public final class MusicPlayer {
                     next();
                 }
             });
-            mPlayer.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override
-                public boolean onError(MediaPlayer mp, int what, int extra) {
+                public boolean onError(MediaPlayer mp2, int what, int extra) {
                     AppLog.log("PLAY", "播放失败 what=" + what + " extra=" + extra);
                     mPreparing = false;
-                    notifyState();
+                    postState();
                     return true;
                 }
             });
-            mPlayer.prepareAsync();
+            mp.prepareAsync();
             AppLog.log("PLAY", "打开 " + f.getName());
         } catch (Throwable t) {
             mPreparing = false;
             AppLog.log("PLAY", "打开失败 " + f.getName(), t);
+        }
+    }
+
+    /** 从任意线程回到主线程刷新 UI。 */
+    private void postState() {
+        if (appCtx == null) {
+            notifyState();
             return;
         }
-        notifyState();
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                notifyState();
+            }
+        });
     }
 
     private void notifyState() {

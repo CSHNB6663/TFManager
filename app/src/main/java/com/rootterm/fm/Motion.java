@@ -138,7 +138,6 @@ public final class Motion {
             v.animate().alpha(toAlpha)
                     .setInterpolator(EMPHASIZED)
                     .setDuration(DUR_FADE)
-                    .withLayer()
                     .start();
         }
     }
@@ -191,7 +190,6 @@ public final class Motion {
             v.animate().alpha(1f)
                     .setInterpolator(EMPHASIZED)
                     .setDuration(220)
-                    .withLayer()
                     .start();
         }
     }
