@@ -237,13 +237,22 @@ public class MiuixGlass extends FrameLayout {
      * 让「玻璃特效」切换后无需重启 Activity 即可生效。
      */
     public void applyMode() {
-        mPath = null;
-        updateShaders();
-        if (getWidth() > 0 && getHeight() > 0) {
-            mPath = buildPath(getWidth(), getHeight());
+        try {
+            mPath = null;
+            updateShaders();
+            if (getWidth() > 0 && getHeight() > 0) {
+                mPath = buildPath(getWidth(), getHeight());
+            }
+            invalidateOutline();
+            invalidate();
+        } catch (Throwable t) {
+            // 任何异常都不能让界面挂掉：退化为只重绘
+            android.util.Log.w("MiuixGlass", "applyMode 失败: " + t);
+            try {
+                invalidate();
+            } catch (Throwable ignored) {
+            }
         }
-        invalidateOutline();
-        invalidate();
     }
 
     public MiuixGlass paddingDp(int l, int t, int r, int b) {

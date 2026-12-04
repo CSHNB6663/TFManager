@@ -152,7 +152,10 @@ public class MainActivity extends Activity {
         UiConfig.ON_ACCENT = ThemeColors.ON_ACCENT;
         // 重载后状态栏/导航栏颜色可能残留上一主题，这里统一重置
         setupWindow();
-        updateSystemBars();
+        try {
+            updateSystemBars();
+        } catch (Throwable ignored) {
+        }
         android.view.View rootView = buildRoot();
         if (SplashView.shouldPlay(this) && Motion.LEVEL > 0) {
             startSplashThen(rootView);      // 先只显示动画，播完再进应用
@@ -269,11 +272,6 @@ public class MainActivity extends Activity {
         }
         if (Build.VERSION.SDK_INT >= 29) {
             w.setNavigationBarContrastEnforced(false);
-        }
-        // 窗口底色与页面渐变同色系：任何过渡帧都不会露出黑色
-        try {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ThemeColors.BG_TOP));
-        } catch (Throwable ignored) {
         }
     }
 
@@ -2119,11 +2117,15 @@ public class MainActivity extends Activity {
                                 uiPrefs().getInt("glass_mode", 0), new OptionSheet.OnPick() {
                                     @Override
                                     public void onPick(int index) {
-                                        uiPrefs().edit().putInt("glass_mode", index).apply();
-                                        com.miuix.glass.MiuixGlass.detectLowPower(MainActivity.this);
-                                        // 原地重新应用材质，不重启界面（重启会闪屏且可能黑屏）
-                                        applyGlassModeToTree(getWindow().getDecorView());
-                                        toast("玻璃特效：" + GLASS_MODE_NAMES[index]);
+                                        try {
+                                            uiPrefs().edit().putInt("glass_mode", index).apply();
+                                            com.miuix.glass.MiuixGlass.detectLowPower(MainActivity.this);
+                                            applyGlassModeToTree(getWindow().getDecorView());
+                                            toast("玻璃特效：" + GLASS_MODE_NAMES[index]);
+                                        } catch (Throwable t) {
+                                            AppLog.log("UI", "切换玻璃特效失败", t);
+                                            toast("已保存，下次打开 App 时生效");
+                                        }
                                     }
                                 });
                     }
