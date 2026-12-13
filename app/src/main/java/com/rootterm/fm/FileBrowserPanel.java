@@ -724,7 +724,10 @@ public class FileBrowserPanel extends LinearLayout {
             if (!showHidden && e.name.startsWith(".")) {
                 continue;
             }
-            visible.add(e);
+            // 「..」是 ls/stat 输出里的父目录引用，不是真实条目，永不显示
+            if ("..".equals(e.name) || ".".equals(e.name)) {
+                continue;
+            }
         }
         Collections.sort(visible, comparatorFor(sortMode));
     }
@@ -919,6 +922,9 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     private static void addEntry(LoadResult res, Entry e) {
+        if (e != null && (".".equals(e.name) || "..".equals(e.name))) {
+            return;   // ls/stat 的父目录引用不是真实条目
+        }
         if (res == null || e == null) {
             return;
         }
