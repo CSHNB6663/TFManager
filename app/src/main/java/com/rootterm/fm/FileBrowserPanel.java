@@ -431,6 +431,9 @@ public class FileBrowserPanel extends LinearLayout {
         list.setDivider(null);
         list.setDividerHeight(0);
         list.setCacheColorHint(0);
+        // 底部留 96dp 给悬浮 dock：只加在列表上（clipToPadding=false 让内容可滚进留白区）
+        list.setPadding(0, 0, 0, dpI(96));
+        list.setClipToPadding(false);
         list.setVerticalScrollBarEnabled(true);
         // 无点击动画：完全透明的 selector（不用 Ripple / 状态 selector）
         list.setSelector(new ColorDrawable(0x00000000));
@@ -1003,7 +1006,7 @@ public class FileBrowserPanel extends LinearLayout {
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setLayoutParams(new AbsListView.LayoutParams(MATCH, WRAP));
-        wrap.setPadding(dpI(10), dpI(3), dpI(10), dpI(96));
+        wrap.setPadding(dpI(10), dpI(3), dpI(10), dpI(3));
 
         MiuixCard card = new MiuixCard(ctx);
         card.radiusDp(14);
