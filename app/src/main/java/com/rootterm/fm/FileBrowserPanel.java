@@ -517,7 +517,8 @@ public class FileBrowserPanel extends LinearLayout {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                // root 探测是异步的。等探测完成（最多 15 秒，探测本身最长约 12 秒）。
+                // root 探测是异步的：等探测完成（最多 15 秒，探测本身最长约 12 秒）再 ls，
+                // 否则启动瞬间进面板会用无权限 sh → 空目录
                 for (int i = 0; i < 150 && !Shell.hasProbeResult(); i++) {
                     try {
                         Thread.sleep(100);
@@ -539,14 +540,6 @@ public class FileBrowserPanel extends LinearLayout {
                         if (seq != loadSeq || !dir.equals(cwd)) {
                             return; // 已经切到别的目录，丢弃旧结果
                         }
-                        if (r.entries.isEmpty() && (r.error == null || r.error.isEmpty())) {
-                            r.rawDebug = sLastRaw;
-                            AppLog.log("FB", "空结果诊断 dir=" + dir
-                                    + " rawLen=" + (r.rawDebug == null ? -1 : r.rawDebug.length())
-                                    + " denied=" + r.denied
-                                    + " rawHead=" + (r.rawDebug == null ? "null"
-                                        : r.rawDebug.substring(0, Math.min(80, r.rawDebug.length()))));
-                        }
                         apply(r);
                     }
                 });
@@ -567,7 +560,6 @@ public class FileBrowserPanel extends LinearLayout {
         if (sTimeStyle == null) {
             // 首次：探测 --time-style 支持情况（toybox 老版本不支持）
             out = safeExec("ls -la --time-style=+%Y-%m-%d_%H:%M " + q + " 2>&1", 20000);
-            sLastRaw = out;
             if (isUnsupportedOption(out)) {
                 sTimeStyle = Boolean.FALSE;
                 out = safeExec("ls -la " + q + " 2>&1", 20000);
@@ -576,10 +568,8 @@ public class FileBrowserPanel extends LinearLayout {
             }
         } else if (sTimeStyle) {
             out = safeExec("ls -la --time-style=+%Y-%m-%d_%H:%M " + q + " 2>&1", 20000);
-            sLastRaw = out;
         } else {
             out = safeExec("ls -la " + q + " 2>&1", 20000);
-            sLastRaw = out;
         }
         if (containsIgnoreCase(out, "permission denied")) {
             res.denied = true;
@@ -681,9 +671,7 @@ public class FileBrowserPanel extends LinearLayout {
                 emptyView.setText("加载失败\n" + r.error);
                 emptyView.setTextColor(F_RED);
             } else {
-                emptyView.setText(Shell.isRoot()
-                        ? "空目录\n\n（root 已就绪；若该目录实际有内容，\n可能是 SELinux 拦截了读取）"
-                        : "空目录\n\n（未获取 root，部分目录无法读取）");
+                emptyView.setText("空目录");
                 emptyView.setTextColor(F_DIM);
             }
         }
@@ -745,10 +733,7 @@ public class FileBrowserPanel extends LinearLayout {
             if (!showHidden && e.name.startsWith(".")) {
                 continue;
             }
-            // 「..」是 ls/stat 输出里的父目录引用，不是真实条目，永不显示
-            if ("..".equals(e.name) || ".".equals(e.name)) {
-                continue;
-            }
+            visible.add(e);
         }
         Collections.sort(visible, comparatorFor(sortMode));
     }
@@ -1026,7 +1011,53 @@ public class FileBrowserPanel extends LinearLayout {
 
     // ------------------------------------------------------------ 列表 Adapter / 行
 
+    private RowHolder buildRow() {
+        RowHolder h = new RowHolder();
 
+        // miuix 超椭圆卡片行：外层用 padding 模拟条目间距（ListView item 不支持 margin）
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setLayoutParams(new AbsListView.LayoutParams(MATCH, WRAP));
+        wrap.setPadding(dpI(10), dpI(3), dpI(10), dpI(3));
+
+        MiuixCard card = new MiuixCard(ctx);
+        card.radiusDp(14);
+        card.fill(F_GLASS);
+        wrap.addView(card, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpI(14), 0, dpI(14), 0);
+        row.setMinimumHeight(dpI(56));
+        card.addView(row, new FrameLayout.LayoutParams(MATCH, WRAP));
+
+        h.icon = new IconView(ctx);
+        row.addView(h.icon, new LinearLayout.LayoutParams(dpI(40), dpI(40)));
+
+        LinearLayout texts = new LinearLayout(ctx);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        tlp.leftMargin = dpI(14);
+        row.addView(texts, tlp);
+
+        h.name = UiConfig.text(ctx, "", 15f, F_TEXT);
+        h.name.setSingleLine(true);
+        h.name.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(h.name, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        h.meta = UiConfig.text(ctx, "", 11f, F_DIM);
+        h.meta.setSingleLine(true);
+        h.meta.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        mlp.topMargin = dpI(2);
+        texts.addView(h.meta, mlp);
+
+        wrap.setTag(h);
+        h.row = wrap;
+        return h;
+    }
 
     private int iconTypeFor(Entry e) {
         if (e == null) {
@@ -1155,7 +1186,20 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     /** 行第二行：日期 + 符号链接目标。 */
-
+    private String metaText(Entry e) {
+        StringBuilder sb = new StringBuilder();
+        String t = shortTime(e == null ? null : e.time);
+        if (!t.isEmpty()) {
+            sb.append(t);
+        }
+        if (e != null && e.isLink && e.linkTarget != null && !e.linkTarget.isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append("  ");
+            }
+            sb.append("-> ").append(e.linkTarget);
+        }
+        return sb.toString();
+    }
 
     /** {@code yyyy-MM-dd HH:mm} → {@code MM-dd HH:mm}；无法识别时原样返回。 */
     private static String shortTime(String time) {
@@ -1344,22 +1388,172 @@ public class FileBrowserPanel extends LinearLayout {
         genericMenu(e);
     }
 
-
+    private void openEditor(final Entry e) {
+        if (act == null) {
+            return;
+        }
+        FileEditor.open(act, e.path, new Runnable() {
+            @Override
+            public void run() {
+                reload();
+            }
+        });
+    }
 
     /**
      * 是否是安装包文件名：支持 .apk 以及浏览器另存的 .apk.1 / .apk.2 这类。
      * 这些后缀在系统里不认，直接点装不上，需要先改回 .apk。
      */
-
+    static boolean isApkLike(String lowerName) {
+        if (lowerName == null) {
+            return false;
+        }
+        if (lowerName.endsWith(".apk")) {
+            return true;
+        }
+        // xxx.apk.1 / xxx.apk.2 …
+        int i = lowerName.lastIndexOf(".apk.");
+        if (i > 0) {
+            String tail = lowerName.substring(i + 5);
+            if (!tail.isEmpty()) {
+                for (int k = 0; k < tail.length(); k++) {
+                    if (!Character.isDigit(tail.charAt(k))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
 
     /**
      * 安装包体检：判断文件到底是 APK、还是网页/残缺文件，并给出结论。
      * 浏览器下载失败时常常把错误页存成 xxx.apk.1，改后缀也装不上。
      */
-
+    private void inspectApk(final Entry e) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final StringBuilder sb = new StringBuilder();
+                try {
+                    long size = new java.io.File(e.path).length();
+                    byte[] head = new byte[8];
+                    java.io.FileInputStream in = new java.io.FileInputStream(e.path);
+                    int got;
+                    try {
+                        got = in.read(head);
+                    } finally {
+                        try {
+                            in.close();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    boolean zip = got >= 4 && head[0] == 'P' && head[1] == 'K'
+                            && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
+                    boolean html = got >= 1 && (head[0] == '<'
+                            || (head[0] == 0xEF && got > 2 && head[1] == 0xBB && head[2] == 0xBF));
+                    sb.append("文件：").append(e.name).append('\n')
+                            .append("大小：").append(String.format(Locale.US, "%.2f MB", size / 1048576f))
+                            .append('\n');
+                    if (html) {
+                        sb.append("\n结论：这不是安装包，是一个网页。\n")
+                                .append("通常说明下载被拦截或链接已失效，请重新下载。");
+                    } else if (!zip) {
+                        sb.append("\n结论：文件头不是 ZIP（PK），不是有效 APK。\n")
+                                .append("可能是下载中断留下的残缺文件，请重新下载。");
+                    } else {
+                        android.content.pm.PackageInfo pi = getContext().getPackageManager()
+                                .getPackageArchiveInfo(e.path, 0);
+                        if (pi == null) {
+                            sb.append("\n结论：是 ZIP 但解析不出安装包信息，\n")
+                                    .append("可能下载不完整或不是 APK。");
+                        } else {
+                            sb.append("\n结论：有效安装包\n")
+                                    .append("包名：").append(pi.packageName).append('\n')
+                                    .append("版本：").append(pi.versionName)
+                                    .append(" (").append(pi.versionCode).append(")\n");
+                            if (!isApkLike(e.name.toLowerCase(Locale.US))
+                                    || !e.name.toLowerCase(Locale.US).endsWith(".apk")) {
+                                sb.append("\n注意：文件名后缀不是 .apk，安装器会拒绝。\n")
+                                        .append("请用下方「复制为 .apk 并安装」。");
+                            }
+                        }
+                    }
+                } catch (Throwable t) {
+                    sb.append("检测失败：").append(t.getMessage());
+                }
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        AlertDialog.Builder b = lightBuilder();
+                        b.setTitle("安装包体检");
+                        b.setMessage(sb.toString());
+                        b.setPositiveButton("关闭", null);
+                        b.show();
+                    }
+                });
+            }
+        }, "apk-inspect").start();
+    }
 
     /** 把 xxx.apk.1 这类复制成 xxx.apk 再交给安装器。 */
-
+    private void installAsApk(final Entry e) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final StringBuilder msg = new StringBuilder();
+                try {
+                    String name = e.name;
+                    String base = name.endsWith(".apk") ? name : name.replaceAll("\\.apk\\.\\d+$", ".apk");
+                    if (!base.endsWith(".apk")) {
+                        base = base + ".apk";
+                    }
+                    // 必须放到 ApkProvider 对外暴露的 update 目录，否则安装器读不到
+                    java.io.File dir = new java.io.File(getContext().getFilesDir(),
+                            ApkProvider.DIR);
+                    dir.mkdirs();
+                    java.io.File dst = new java.io.File(dir, base);
+                    java.io.FileInputStream in = new java.io.FileInputStream(e.path);
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
+                    try {
+                        byte[] buf = new byte[65536];
+                        int r;
+                        while ((r = in.read(buf)) > 0) {
+                            out.write(buf, 0, r);
+                        }
+                    } finally {
+                        try {
+                            in.close();
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            out.close();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    msg.append("已复制为：").append(base).append('\n')
+                            .append("大小：").append(String.format(Locale.US, "%.2f MB",
+                                    dst.length() / 1048576f));
+                    final java.io.File target = dst;
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            installFile(target, msg.toString());
+                        }
+                    });
+                } catch (Throwable t) {
+                    final String err = t.getMessage();
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            toast("复制失败：" + err);
+                        }
+                    });
+                }
+            }
+        }, "apk-copy").start();
+    }
 
     /** 把 pm 输出翻译成能看懂的提示。 */
     private static String installHint(String out) {
@@ -1393,10 +1587,130 @@ public class FileBrowserPanel extends LinearLayout {
      * 一键安装：自动处理 .apk.N 后缀、坏文件检测、root 优先。
      * 失败时才提示手动干预，不再让用户在多个入口间做选择。
      */
+    private void smartInstall(final Entry e) {
+        toastLong("正在准备安装 " + e.name + " …");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                // 1) 体检：文件头。
+                // 注意：root 下 Java FileInputStream 读 /storage 上的文件
+                // 可能因 FUSE 权限返回 0 字节（报「非 ZIP」），用 shell dd 读最可靠
+                String headHex = Shell.execSync(
+                        "dd if=" + Shell.quote(e.path) + " bs=8 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n'",
+                        10000).trim();
+                if (headHex == null || headHex.length() < 8) {
+                    // 兜底：再用 Java 直读一次
+                    byte[] head = new byte[8];
+                    int got = 0;
+                    java.io.FileInputStream in = null;
+                    try {
+                        in = new java.io.FileInputStream(e.path);
+                        got = in.read(head);
+                    } catch (Throwable ignored) {
+                    } finally {
+                        try {
+                            if (in != null) {
+                                in.close();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    StringBuilder sb = new StringBuilder();
+                    for (int k = 0; k < got; k++) {
+                        sb.append(String.format(Locale.US, "%02x", head[k]));
+                    }
+                    headHex = sb.toString();
+                }
+                // PK\x03\x04 = 504b0304, PK\x05\x06 = 504b0506
+                String low = headHex.toLowerCase(Locale.US);
+                boolean zip = low.startsWith("504b0304") || low.startsWith("504b0506");
+                boolean html = low.startsWith("3c") || low.startsWith("efbbbf");
+                if (html || !zip) {
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            showTextDialog("无法安装",
+                                    (html ? "这是网页错误页，不是安装包。\n"
+                                            + "下载被拦截或链接失效，请重新下载。"
+                                            : "文件头不是 ZIP，可能是下载不完整的残缺文件。\n"
+                                            + "请重新下载。"));
+                        }
+                    });
+                    return;
+                }
 
+                // 2) root 可用 → pm install（自动处理后缀与降级）
+                if (Shell.isRoot()) {
+                    StringBuilder out = new StringBuilder();
+                    String path = e.path;
+                    if (!e.name.toLowerCase(Locale.US).endsWith(".apk")) {
+                        String tmp = "/data/local/tmp/rootterm-install.apk";
+                        Shell.execSyncCode("cp -f " + Shell.quote(e.path) + " " + tmp
+                                + " && chmod 644 " + tmp, 60000, out);
+                        path = tmp;
+                        out.setLength(0);
+                    }
+                    String q = Shell.quote(path);
+                    String[] tries = {
+                            "pm install -r " + q,
+                            "pm install -r -d " + q,
+                            "pm install -r -d --user 0 " + q,
+                    };
+                    String all = "";
+                    int code = -1;
+                    for (String cmd : tries) {
+                        out.setLength(0);
+                        code = Shell.execSyncCode(cmd, 180000, out);
+                        all += "$ " + cmd + "\n" + out + "\n";
+                        if (containsIgnoreCase(out.toString(), "Success")) {
+                            final String name = e.name;
+                            postUi(new Runnable() {
+                                @Override
+                                public void run() {
+                                    toastLong("安装成功：" + name);
+                                }
+                            });
+                            return;
+                        }
+                        if (containsIgnoreCase(out.toString(), "UPDATE_INCOMPATIBLE")
+                                || containsIgnoreCase(out.toString(), "INSTALL_PARSE_FAILED")) {
+                            break;
+                        }
+                    }
+                    final String fo = all;
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            showTextDialog("root 安装失败", fo
+                                    + "\n—— 可能原因 ——\n" + installHint(fo)
+                                    + "\n\n可尝试：系统安装器安装");
+                        }
+                    });
+                    return;
+                }
+
+                // 3) 无 root → 复制成 .apk 后走系统安装器
+                installAsApk(e);
+            }
+        }, "smart-install").start();
+    }
 
     /** 用系统安装器打开已就绪的 APK 文件（无需 root）。 */
-
+    private void installFile(final java.io.File apk, String note) {
+        try {
+            android.net.Uri uri = ApkProvider.uriFor(apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().grantUriPermission(getContext().getPackageName(), uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContext().startActivity(i);
+            toast("已调起安装器" + (note == null || note.isEmpty() ? "" : "：" + note));
+        } catch (Throwable t) {
+            toast("调起安装器失败：" + t.getMessage() + "\n可尝试「以 root 安装」");
+        }
+    }
 
     private void apkMenu(final Entry e) {
         String[] items = {"安装", "查看属性", "复制路径"};
@@ -1414,7 +1728,96 @@ public class FileBrowserPanel extends LinearLayout {
         });
     }
 
+    private void installApk(final Entry e) {
+        if (!Shell.isRoot()) {
+            AlertDialog.Builder b = lightBuilder();
+            b.setTitle("安装 APK 需要 root");
+            b.setMessage("当前身份为 " + Shell.identity() + "，无法调用系统安装器。\n\n"
+                    + "可以复制路径后从系统文件管理器手动安装。");
+            b.setPositiveButton("复制路径", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    copyPath(e.path);
+                }
+            });
+            b.setNegativeButton("关闭", null);
+            showAlert(b);
+            return;
+        }
+        toastLong("开始安装 " + e.name + " …（root 授权可能弹窗）");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                StringBuilder out = new StringBuilder();
+                String path = e.path;
+                // pm 对后缀挑剔：xxx.apk.1 这类先复制成 .apk 再装
+                if (!e.name.toLowerCase(Locale.US).endsWith(".apk")) {
+                    String tmp = "/data/local/tmp/rootterm-install.apk";
+                    String cp = "cp -f " + Shell.quote(e.path) + " " + tmp
+                            + " && chmod 644 " + tmp;
+                    int c = Shell.execSyncCode(cp, 60000, out);
+                    if (c != 0) {
+                        final String fo0 = out.toString();
+                        postUi(new Runnable() {
+                            @Override
+                            public void run() {
+                                toastLong("复制到临时目录失败：" + safeLine(fo0, -1));
+                                showTextDialog("安装失败", fo0);
+                            }
+                        });
+                        return;
+                    }
+                    path = tmp;
+                    out.setLength(0);
+                }
 
+                // 逐级降级尝试：不同 ROM / 状态对参数的接受程度不一样，
+                // 常见 255 失败换一种方式就能过
+                String q = Shell.quote(path);
+                String[] tries = {
+                        "pm install -r " + q,
+                        "pm install -r -d " + q,
+                        "pm install -r -d --user 0 " + q,
+                        "pm install -r -d -g -t " + q,
+                        "cmd package install -r -d " + q,
+                        "pm install -r -i com.android.vending " + q,
+                };
+                StringBuilder all = new StringBuilder();
+                int code = -1;
+                String o1 = "";
+                for (String cmd : tries) {
+                    out.setLength(0);
+                    code = Shell.execSyncCode(cmd, 180000, out);
+                    o1 = out.toString();
+                    all.append("$ ").append(cmd).append('\n').append(o1).append('\n');
+                    if (containsIgnoreCase(o1, "Success")) {
+                        AppLog.log("APK", "安装成功：" + cmd);
+                        break;
+                    }
+                    AppLog.log("APK", "安装失败：" + cmd + " → " + safeLine(o1, code));
+                    // 签名不一致 / 包冲突这类换参数也没用，直接停
+                    if (containsIgnoreCase(o1, "UPDATE_INCOMPATIBLE")
+                            || containsIgnoreCase(o1, "INSTALL_FAILED_INVALID_APK")
+                            || containsIgnoreCase(o1, "INSTALL_PARSE_FAILED")) {
+                        break;
+                    }
+                }
+                o1 = all.toString();
+                final int fc = code;
+                final String hint = installHint(o1);
+                final String fo = o1 + (hint.isEmpty() ? "" : "\n—— 可能原因 ——\n" + hint);
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean ok = containsIgnoreCase(fo, "Success");
+                        toastLong(ok ? "安装成功：" + e.name
+                                : "安装失败(" + fc + ")：" + safeLine(fo, fc));
+                        showTextDialog("安装结果 · " + e.name, fo.isEmpty() ? "(无输出)" : fo);
+                    }
+                });
+            }
+        }, "filebrowser-apk").start();
+    }
 
     private void execMenu(final Entry e) {
         ArrayList<String> items = new ArrayList<>();
@@ -1672,29 +2075,302 @@ public class FileBrowserPanel extends LinearLayout {
         }
     }
 
-
+    private void genericMenu(final Entry e) {
+        ArrayList<String> items = new ArrayList<>();
+        items.add("批量选择");
+        items.add("复制路径");
+        items.add("属性");
+        if (isTextLike(e)) {
+            items.add("编辑");
+        }
+        if (isExecutable(e)) {
+            items.add("以 root 运行");
+        }
+        items.add("分享");
+        items.add("删除");
+        final String[] arr = items.toArray(new String[0]);
+        menu(e.name, arr, new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int which) {
+                String label = arr[which];
+                if ("批量选择".equals(label)) {
+                    setSelectMode(true);
+                    toggleSelect(e);
+                } else if ("复制路径".equals(label)) {
+                    copyPath(e.path);
+                } else if ("属性".equals(label)) {
+                    showProps(e);
+                } else if ("编辑".equals(label)) {
+                    openEditor(e);
+                } else if ("以 root 运行".equals(label)) {
+                    runScript(e, true);
+                } else if ("分享".equals(label)) {
+                    sharePath(e);
+                } else if ("删除".equals(label)) {
+                    confirmDelete(e);
+                }
+            }
+        });
+    }
 
     // ------------------------------------------------------------ 长按菜单
 
-
+    private void showItemMenu(final Entry e) {
+        ArrayList<String> items = new ArrayList<>();
+        items.add("批量选择");
+        items.add("复制");
+        items.add("剪切");
+        items.add("粘贴");
+        items.add("重命名");
+        items.add("删除");
+        items.add("chmod");
+        items.add("属性");
+        items.add("分享");
+        items.add("复制路径");
+        if (isExecutable(e)) {
+            items.add("以 root 运行");
+        }
+        if (isTextLike(e)) {
+            items.add("编辑");
+        }
+        final String[] arr = items.toArray(new String[0]);
+        menu(e.name, arr, new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int which) {
+                String label = arr[which];
+                if ("批量选择".equals(label)) {
+                    setSelectMode(true);
+                    toggleSelect(e);       // 长按的这条默认选上
+                } else if ("复制".equals(label)) {
+                    sClip = e.path;
+                    sCut = false;
+                    toast("已复制：" + e.name);
+                } else if ("剪切".equals(label)) {
+                    sClip = e.path;
+                    sCut = true;
+                    toast("已剪切：" + e.name);
+                } else if ("粘贴".equals(label)) {
+                    paste();
+                } else if ("重命名".equals(label)) {
+                    promptRename(e);
+                } else if ("删除".equals(label)) {
+                    confirmDelete(e);
+                } else if ("chmod".equals(label)) {
+                    promptChmod(e);
+                } else if ("属性".equals(label)) {
+                    showProps(e);
+                } else if ("分享".equals(label)) {
+                    sharePath(e);
+                } else if ("复制路径".equals(label)) {
+                    copyPath(e.path);
+                } else if ("以 root 运行".equals(label)) {
+                    runScript(e, true);
+                } else if ("编辑".equals(label)) {
+                    openEditor(e);
+                }
+            }
+        });
+    }
 
     // ------------------------------------------------------------ 复制 / 粘贴 / 删除 / chmod
 
     /** 粘贴：支持单路径与批量（\n 分隔的多路径）。 */
-
+    private void paste() {
+        if (sClip == null || sClip.isEmpty()) {
+            toastLong("剪贴板为空：先长按文件「复制」或「剪切」");
+            return;
+        }
+        final boolean cut = sCut;
+        final List<String> items = new ArrayList<String>();
+        for (String line : sClip.split("\n")) {
+            String p = line.trim();
+            if (!p.isEmpty()) {
+                items.add(p);
+            }
+        }
+        if (items.isEmpty()) {
+            toastLong("剪贴板为空");
+            return;
+        }
+        if (items.size() == 1) {
+            pasteOne(items.get(0), cut);
+            return;
+        }
+        // 批量：全部移动/复制到当前目录，忽略个别失败
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int ok = 0, fail = 0;
+                StringBuilder errs = new StringBuilder();
+                for (String src : items) {
+                    String name = basename(src);
+                    if (name.isEmpty()) {
+                        fail++;
+                        continue;
+                    }
+                    String dst = joinPath(cwd, name);
+                    if (dst.equals(src) || dst.startsWith(src.endsWith("/") ? src : src + "/")) {
+                        fail++;
+                        errs.append("跳过 ").append(name).append("（目标在源内）\n");
+                        continue;
+                    }
+                    StringBuilder o = new StringBuilder();
+                    int c = Shell.execSyncCode((cut ? "mv -f -- " : "cp -a -- ")
+                            + Shell.quote(src) + " " + Shell.quote(dst), 120000, o);
+                    if (c == 0) {
+                        ok++;
+                    } else {
+                        fail++;
+                        errs.append(name).append(": ").append(o.toString().trim()).append("\n");
+                    }
+                }
+                if (cut) {
+                    sClip = null;
+                    sCut = false;
+                }
+                final int fok = ok, ffail = fail;
+                final String ferr = errs.toString();
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        toastLong("批量完成：成功 " + fok + "，失败 " + ffail);
+                        if (ffail > 0) {
+                            showTextDialog("失败明细", ferr);
+                        }
+                        reload();
+                    }
+                });
+            }
+        }, "paste-batch").start();
+    }
 
     /** 单条粘贴（含覆盖确认）。 */
+    private void pasteOne(final String src, final boolean cut) {
+        String name = basename(src);
+        if (name.isEmpty()) {
+            toast("源路径无效");
+            return;
+        }
+        final String dst = joinPath(cwd, name);
+        if (dst.equals(src)) {
+            toast("源路径与目标路径相同");
+            return;
+        }
+        if (dst.startsWith(src.endsWith("/") ? src : src + "/")) {
+            toastLong("不能粘贴到源目录自身的子目录中");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String chk = Shell.execSync("test -e " + Shell.quote(dst) + " && echo __YES__ || echo __NO__",
+                        10000);
+                final boolean exists = chk != null && chk.contains("__YES__");
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (exists) {
+                            AlertDialog.Builder b = lightBuilder();
+                            b.setTitle("目标已存在");
+                            b.setMessage("是否覆盖？\n\n" + dst);
+                            b.setPositiveButton("覆盖", new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface d, int w) {
+                                    doPaste(src, dst, cut, true);
+                                }
+                            });
+                            b.setNegativeButton("取消", null);
+                            showAlert(b);
+                        } else {
+                            doPaste(src, dst, cut, false);
+                        }
+                    }
+                });
+            }
+        }, "filebrowser-paste-check").start();
+    }
 
+    private void doPaste(final String src, final String dst, final boolean cut, final boolean overwrite) {
+        String prefix = overwrite ? "rm -rf -- " + Shell.quote(dst) + " && " : "";
+        final String cmd = prefix + (cut ? "mv -- " : "cp -a -- ")
+                + Shell.quote(src) + " " + Shell.quote(dst);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                StringBuilder out = new StringBuilder();
+                int code = Shell.execSyncCode(cmd, 120000, out);
+                final int fc = code;
+                final String fo = out.toString();
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (fc == 0) {
+                            toastLong(cut ? "已移动" : "已复制");
+                            if (cut) {
+                                sClip = null;
+                                sCut = false;
+                            }
+                            reload();
+                        } else {
+                            toastLong("操作失败：" + safeLine(fo, fc));
+                        }
+                    }
+                });
+            }
+        }, "filebrowser-paste").start();
+    }
 
+    private void confirmDelete(final Entry e) {
+        AlertDialog.Builder b = lightBuilder();
+        b.setTitle("确认删除");
+        b.setMessage("将永久删除" + (e.isDir ? "目录及其全部内容" : "文件") + "：\n\n"
+                + e.path + "\n\n此操作不可撤销。");
+        b.setPositiveButton("删除", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int w) {
+                execAction("rm -rf -- " + Shell.quote(e.path), "已删除：" + e.name);
+            }
+        });
+        b.setNegativeButton("取消", null);
+        showAlert(b);
+    }
 
-
-
-
-
+    private void promptChmod(final Entry e) {
+        promptInput("chmod " + e.name, "644", "3~4 位八进制，如 644 / 755",
+                new InputCallback() {
+                    @Override
+                    public void onInput(String s) {
+                        if (s == null || !s.matches("[0-7]{3,4}")) {
+                            toastLong("权限格式无效：应为 3~4 位八进制（如 644）");
+                            return;
+                        }
+                        execAction("chmod " + s + " " + Shell.quote(e.path), "已修改权限：" + s);
+                    }
+                });
+    }
 
     // ------------------------------------------------------------ 重命名 / 新建 / 搜索
 
-
+    private void promptRename(final Entry e) {
+        promptInput("重命名", e.name, "新名称（不能包含 /）", new InputCallback() {
+            @Override
+            public void onInput(String s) {
+                if (!isValidName(s)) {
+                    toastLong("名称无效：不能为空、不能包含 / 或 \\");
+                    return;
+                }
+                String parent = parentOf(e.path);
+                if (parent == null) {
+                    parent = "/";
+                }
+                final String dst = joinPath(parent, s);
+                if (dst.equals(e.path)) {
+                    return;
+                }
+                execAction("mv -- " + Shell.quote(e.path) + " " + Shell.quote(dst), "已重命名为：" + s);
+            }
+        });
+    }
 
     private void promptNewFolder() {
         promptInput("新建文件夹 · " + cwd, "", "文件夹名称", new InputCallback() {
@@ -1824,7 +2500,23 @@ public class FileBrowserPanel extends LinearLayout {
 
     // ------------------------------------------------------------ 属性 / 分享 / 复制路径
 
-
+    private void showProps(final Entry e) {
+        final String path = e.path;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String out = Shell.execSync("stat -c '%n|%A|%U|%G|%s|%y' "
+                        + Shell.quote(path) + " 2>&1", 10000);
+                final String fo = out == null ? "" : out.trim();
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        showTextDialog("属性", buildProps(e, fo));
+                    }
+                });
+            }
+        }, "filebrowser-stat").start();
+    }
 
     private static String buildProps(Entry e, String statOut) {
         StringBuilder sb = new StringBuilder();
@@ -1845,7 +2537,21 @@ public class FileBrowserPanel extends LinearLayout {
         return sb.toString();
     }
 
-
+    private void sharePath(final Entry e) {
+        if (act == null) {
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_STREAM, Uri.parse("file://" + e.path));
+            i.putExtra(Intent.EXTRA_TEXT, e.path);
+            act.startActivity(Intent.createChooser(i, "分享 " + e.name));
+        } catch (Throwable t) {
+            copyPath(e.path);
+            toastLong("分享失败（未配置 FileProvider），已复制路径");
+        }
+    }
 
     private void copyText(String label, String text) {
         try {
@@ -1859,7 +2565,17 @@ public class FileBrowserPanel extends LinearLayout {
         }
     }
 
-
+    private void copyPath(String path) {
+        try {
+            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("path", path));
+            }
+            toast("已复制路径");
+        } catch (Throwable t) {
+            toast("复制失败");
+        }
+    }
 
     // ------------------------------------------------------------ ⋮ 菜单 / 排序
 
@@ -2065,13 +2781,46 @@ public class FileBrowserPanel extends LinearLayout {
                 android.content.Context.MODE_PRIVATE);
     }
 
+    private void loadBookmarks() {
+        mBookmarks.clear();
+        try {
+            String raw = bookmarkPrefs().getString("list", "");
+            if (raw != null && !raw.isEmpty()) {
+                for (String line : raw.split("\n")) {
+                    if (!line.trim().isEmpty()) {
+                        mBookmarks.add(line.trim());
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
-
-
+    private void saveBookmarks() {
+        StringBuilder sb = new StringBuilder();
+        for (String b : mBookmarks) {
+            sb.append(b).append('\n');
+        }
+        try {
+            bookmarkPrefs().edit().putString("list", sb.toString()).apply();
+        } catch (Throwable ignored) {
+        }
+    }
 
     /** 内置快捷：应用数据等常用 root 目录。 */
     /** MT 管理器风格的「应用数据」直达：user 0 / user 999（平行视界/双开）都能进。 */
-
+    private String[][] builtinBookmarks() {
+        String pkg = getContext().getPackageName();
+        return new String[][]{
+                {"本应用数据1", "/data/user/0/" + pkg},
+                {"本应用数据2", "/data/user/999/" + pkg},
+                {"Android/data(本应用)", "/storage/emulated/0/Android/data/" + pkg},
+                {"Android/obb(本应用)", "/storage/emulated/0/Android/obb/" + pkg},
+                {"ADB", "/data/adb"},
+                {"临时", "/data/local/tmp"},
+                {"下载", "/sdcard/Download"},
+        };
+    }
 
     /**
      * 「应用数据」直达列表：枚举设备上实际存在数据的 (user, 包名) 组合。
@@ -2080,110 +2829,391 @@ public class FileBrowserPanel extends LinearLayout {
      * 列出其中所有包目录 —— 一次扫描、缓存到内存，书签条展开时即用。
      * 缓存 60 秒，避免每次点击都扫。</p>
      */
+    private volatile java.util.ArrayList<String[]> mAppDataDirs;
+    private volatile long mAppDataScanAt = 0L;
 
-    /** 应用数据条目：图标 + 标签 + 路径。 */
-    private static final class AppDataEntry {
-        final android.graphics.drawable.Drawable icon;
-        final String label;
-        final String path;
-        AppDataEntry(android.graphics.drawable.Drawable icon, String label, String path) {
-            this.icon = icon;
-            this.label = label;
-            this.path = path;
+    private List<String[]> appDataDirs() {
+        long now = System.currentTimeMillis();
+        if (mAppDataDirs != null && now - mAppDataScanAt < 60000L) {
+            return mAppDataDirs;
         }
+        java.util.ArrayList<String[]> out = new java.util.ArrayList<String[]>();
+        // 1) 枚举用户：/data/user 下有目录的
+        String usersOut = Shell.execSync("ls /data/user 2>/dev/null", 8000);
+        if (usersOut != null && !usersOut.trim().isEmpty()) {
+            for (String uRaw : usersOut.split("\\s+")) {
+                final String u = uRaw.trim();
+                if (u.isEmpty()) {
+                    continue;
+                }
+                // 2) 枚举该 user 下的包目录
+                String pkgs = Shell.execSync("ls /data/user/" + u + " 2>/dev/null", 8000);
+                if (pkgs == null) {
+                    continue;
+                }
+                int count = 0;
+                for (String pRaw : pkgs.split("\\s+")) {
+                    String pkg = pRaw.trim();
+                    if (pkg.isEmpty() || pkg.equals("lost+found")) {
+                        continue;
+                    }
+                    count++;
+                    if (count > 120) {
+                        break;   // 防极端设备卡顿
+                    }
+                    out.add(new String[]{pkg + " · u" + u, "/data/user/" + u + "/" + pkg});
+                }
+            }
+        }
+        mAppDataDirs = out;
+        mAppDataScanAt = now;
+        return out;
     }
 
-    /** 应用数据选择器：枚举所有已安装应用（含图标与包名），点选直达其数据目录。 */
+    /** 应用数据选择器：弹出搜索框 + 列表，选完直达该目录。 */
     private void showAppDataPicker() {
         final Context c = getContext();
-        toast("正在读取应用列表…");
+        toast("正在扫描应用数据目录…");
         new Thread(new Runnable() {
             @Override
             public void run() {
-                // user 0 主数据（/data/data/<pkg>）；root 下其他 user 也会尝试
-                final java.util.List<AppDataEntry> list = new java.util.ArrayList<AppDataEntry>();
-                try {
-                    android.content.pm.PackageManager pm =
-                            c.getPackageManager();
-                    java.util.List<android.content.pm.ApplicationInfo> apps =
-                            pm.getInstalledApplications(0);
-                    // 一次性预取：user 列表 + 每个 user 的包名集合（共 N_user 次 shell，
-                    // 而不是 N_app × N_user 次）
-                    java.util.LinkedHashMap<String, java.util.HashSet<String>> userPkgs =
-                            new java.util.LinkedHashMap<String, java.util.HashSet<String>>();
-                    String usersOut = Shell.execSync("ls /data/user 2>/dev/null", 8000);
-                    if (usersOut != null) {
-                        for (String u : usersOut.trim().split("\\s+")) {
-                            if (u.isEmpty()) {
-                                continue;
-                            }
-                            String pkgs = Shell.execSync("ls /data/user/" + u + " 2>/dev/null", 10000);
-                            java.util.HashSet<String> set = new java.util.HashSet<String>();
-                            if (pkgs != null) {
-                                for (String p2 : pkgs.trim().split("\\s+")) {
-                                    if (!p2.isEmpty()) {
-                                        set.add(p2);
-                                    }
-                                }
-                            }
-                            userPkgs.put(u, set);
-                        }
-                    }
-                    // 无 root 时至少兜底 user 0
-                    if (userPkgs.isEmpty()) {
-                        userPkgs.put("0", new java.util.HashSet<String>());
-                    }
-
-                    for (android.content.pm.ApplicationInfo ai : apps) {
-                        CharSequence label = pm.getApplicationLabel(ai);
-                        android.graphics.drawable.Drawable icon;
-                        try {
-                            icon = pm.getApplicationIcon(ai);
-                        } catch (Throwable ignored) {
-                            icon = c.getDrawable(android.R.drawable.sym_def_app_icon);
-                        }
-                        String lbl = label == null ? ai.packageName : label.toString();
-                        boolean any = false;
-                        for (java.util.Map.Entry<String, java.util.HashSet<String>> en
-                                : userPkgs.entrySet()) {
-                            String u = en.getKey();
-                            // 该 user 扫描失败（空集合）时兜底信任 PackageManager 的主路径
-                            boolean trust = en.getValue().isEmpty() && "0".equals(u);
-                            if (trust || en.getValue().contains(ai.packageName)) {
-                                String path = trust ? ai.dataDir
-                                        : "/data/user/" + u + "/" + ai.packageName;
-                                list.add(new AppDataEntry(icon, lbl + " · u" + u, path));
-                                any = true;
-                            }
-                        }
-                        if (!any && ai.dataDir != null && !ai.dataDir.isEmpty()) {
-                            list.add(new AppDataEntry(icon, lbl, ai.dataDir));
-                        }
-                    }
-                } catch (Throwable t) {
-                    AppLog.log("FB", "应用数据枚举失败", t);
-                }
-                java.util.Collections.sort(list, new java.util.Comparator<AppDataEntry>() {
-                    @Override
-                    public int compare(AppDataEntry a, AppDataEntry b) {
-                        return a.label.compareToIgnoreCase(b.label);
-                    }
-                });
+                final List<String[]> dirs = appDataDirs();
                 postUi(new Runnable() {
                     @Override
                     public void run() {
-                        showAppDataPickerDialog(list);
+                        if (dirs.isEmpty()) {
+                            toast("未扫到任何应用数据（需要 root）");
+                            return;
+                        }
+                        final android.app.Dialog d = new android.app.Dialog(c);
+                        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+                        LinearLayout col = new LinearLayout(c);
+                        col.setOrientation(LinearLayout.VERTICAL);
+                        GradientDrawable bg = new GradientDrawable();
+                        bg.setColor(0xFFFFFFFF);
+                        bg.setCornerRadius(menuDp(24));
+                        col.setBackground(bg);
+                        col.setPadding(menuDp(24), menuDp(20), menuDp(24), menuDp(16));
+                        col.setClipToOutline(true);
+
+                        TextView t = UiConfig.text(c, "应用数据（" + dirs.size() + "）",
+                                17f, 0xFF111111);
+                        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                        col.addView(t);
+
+                        final android.widget.EditText et = new android.widget.EditText(c);
+                        et.setSingleLine(true);
+                        et.setHint("搜索包名…");
+                        et.setTextColor(F_TEXT);
+                        et.setHintTextColor(F_DIM);
+                        et.setBackgroundResource(0);
+                        GradientDrawable fbg = new GradientDrawable();
+                        fbg.setColor(F_FIELD);
+                        fbg.setCornerRadius(menuDp(10));
+                        et.setBackground(fbg);
+                        et.setPadding(menuDp(10), menuDp(8), menuDp(10), menuDp(8));
+                        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, WRAP);
+                        elp.topMargin = menuDp(10);
+                        col.addView(et, elp);
+
+                        ScrollView sv = new ScrollView(c);
+                        final LinearLayout list = new LinearLayout(c);
+                        list.setOrientation(LinearLayout.VERTICAL);
+                        sv.addView(list, new ScrollView.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, WRAP));
+                        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, menuDp(380));
+                        slp.topMargin = menuDp(8);
+                        col.addView(sv, slp);
+
+                        final Runnable[] rebuildRef = new Runnable[1];
+                        rebuildRef[0] = new Runnable() {
+                            @Override
+                            public void run() {
+                            list.removeAllViews();
+                            String kw = et.getText() == null ? ""
+                                    : et.getText().toString().toLowerCase(Locale.US).trim();
+                            int added = 0;
+                            for (final String[] e : dirs) {
+                                if (!kw.isEmpty() && !e[0].toLowerCase(Locale.US).contains(kw)) {
+                                    continue;
+                                }
+                                TextView row = UiConfig.text(c, e[0], 13.5f, 0xFF222222);
+                                row.setPadding(0, menuDp(12), 0, menuDp(12));
+                                row.setClickable(true);
+                                row.setOnClickListener(new View.OnClickListener() {
+                                    @Override
+                                    public void onClick(View v) {
+                                        d.dismiss();
+                                        navigateTo(e[1]);
+                                    }
+                                });
+                                list.addView(row);
+                                View line = new View(c);
+                                line.setBackgroundColor(0x0F000000);
+                                list.addView(line, new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1)));
+                                added++;
+                                if (added >= 200) {
+                                    break;
+                                }
+                            }
+                            if (added == 0) {
+                                list.addView(UiConfig.text(c, "无匹配", 13f, F_DIM));
+                            }
+                            }
+                        };
+                        rebuildRef[0].run();
+                        et.addTextChangedListener(new android.text.TextWatcher() {
+                            @Override
+                            public void beforeTextChanged(CharSequence s2, int a, int b2, int c2) {
+                            }
+
+                            @Override
+                            public void onTextChanged(CharSequence s2, int a, int b2, int c2) {
+                            }
+
+                            @Override
+                            public void afterTextChanged(android.text.Editable s2) {
+                                rebuildRef[0].run();
+                            }
+                        });
+
+                        TextView close = UiConfig.text(c, "关闭", 15.5f, F_ACCENT);
+                        close.setGravity(Gravity.END);
+                        close.setPadding(0, menuDp(12), 0, 0);
+                        close.setClickable(true);
+                        close.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                d.dismiss();
+                            }
+                        });
+                        col.addView(close);
+
+                        d.setContentView(col);
+                        d.setCanceledOnTouchOutside(true);
+                        d.setCancelable(true);
+                        android.view.Window w = d.getWindow();
+                        if (w != null) {
+                            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                                    android.graphics.Color.TRANSPARENT));
+                            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.9f);
+                            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+                            lp.dimAmount = 0.30f;
+                            w.setAttributes(lp);
+                        }
+                        com.rootterm.fm.Motion.dialogEnter(col);
+                        d.show();
                     }
                 });
             }
-        }, "appdata-list").start();
+        }, "appdata-scan").start();
     }
 
-    /** 应用数据选择弹窗：图标 + 名称 + 包名，带搜索。 */
-    private void showAppDataPickerDialog(final List<AppDataEntry> all) {
+    private void rebuildBookmarks() {
+        if (mBookmarkRow == null) {
+            return;
+        }
         final Context c = getContext();
-        final android.app.Dialog d = new android.app.Dialog(c);
+        mBookmarkRow.removeAllViews();
+
+        // 「应用数据」聚合入口：弹选择器（MT 管理器的应用数据 1/2 强化版）
+        mBookmarkRow.addView(chip(c, "应用数据 ▾", 0xFFE8F0FF, F_ACCENT,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        showAppDataPicker();
+                    }
+                }, null));
+
+        for (final String[] b : builtinBookmarks()) {
+            mBookmarkRow.addView(chip(c, b[0], F_FIELD, F_TEXT, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    // 先探测目录可读性：root 身份下大部分目录都应可读，
+                    // 读不到时给用户明确原因，而不是跳过去看到空列表
+                    String probe = Shell.execSync(
+                            "ls " + Shell.quote(b[1]) + " >/dev/null 2>&1 && echo __OK__ || echo __NO__",
+                            8000);
+                    if (probe == null || !probe.contains("__OK__")) {
+                        toast("无法读取该目录（不存在或无权限）：" + b[1]);
+                        return;
+                    }
+                    navigateTo(b[1]);
+                }
+            }, null));
+        }
+
+        for (final String path : mBookmarks) {
+            String label = path.equals("/") ? "/" : path.substring(path.lastIndexOf('/') + 1);
+            if (label.isEmpty()) {
+                label = path;
+            }
+            mBookmarkRow.addView(chip(c, "★ " + label, 0xFFE8F0FF, F_ACCENT,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            navigateTo(path);
+                        }
+                    },
+                    new View.OnLongClickListener() {
+                        @Override
+                        public boolean onLongClick(View v) {
+                            mBookmarks.remove(path);
+                            saveBookmarks();
+                            rebuildBookmarks();
+                            toast("已删除书签 " + path);
+                            return true;
+                        }
+                    }));
+        }
+
+        // 「+」添加当前目录
+        mBookmarkRow.addView(chip(c, "＋", F_FIELD, F_ACCENT, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!mBookmarks.contains(cwd)) {
+                    mBookmarks.add(cwd);
+                    saveBookmarks();
+                }
+                rebuildBookmarks();
+                toast("已收藏 " + cwd);
+            }
+        }, null));
+    }
+
+    /** 生成一颗书签胶囊。 */
+    private View chip(Context c, String text, int bgColor, int textColor,
+                      View.OnClickListener click, View.OnLongClickListener longClick) {
+        TextView t = UiConfig.text(c, text, 11f, textColor);
+        t.setSingleLine(true);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bgColor);
+        g.setCornerRadius(dpI(13));
+        t.setBackground(g);
+        t.setPadding(dpI(11), dpI(5), dpI(11), dpI(5));
+        t.setClickable(true);
+        t.setOnClickListener(click);
+        if (longClick != null) {
+            t.setOnLongClickListener(longClick);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.rightMargin = dpI(6);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    // ---------------------------------------------------------------- 批量选择
+
+    /** 进入/退出批量选择模式。 */
+    private void setSelectMode(boolean on) {
+        mSelectMode = on;
+        if (!on) {
+            mSelected.clear();
+        }
+        showBatchBar(on);
+        rebuildVisible();          // 刷新选中标记
+    }
+
+    /** 切换一个条目的选中态。 */
+    private void toggleSelect(Entry e) {
+        if (e == null || e.path == null || "..".equals(e.name)) {
+            return;
+        }
+        if (mSelected.contains(e.path)) {
+            mSelected.remove(e.path);
+        } else {
+            mSelected.add(e.path);
+        }
+        showBatchBar(true);
+        rebuildVisible();
+    }
+
+    private void selectAllVisible() {
+        for (Entry e : visible) {
+            if (e != null && e.path != null && !"..".equals(e.name)) {
+                mSelected.add(e.path);
+            }
+        }
+        showBatchBar(true);
+        rebuildVisible();
+    }
+
+    /** 批量操作条：底部浮层，显示选中数与操作按钮。 */
+    /** 左侧圆形悬浮按钮：点击展开批量操作菜单（不遮挡底部导航）。 */
+    private FrameLayout mBatchFab;
+
+    private void showBatchBar(boolean on) {
+        final ViewGroup host = (ViewGroup) (getParent() == null ? null : getParent().getParent());
+        if (host == null) {
+            return;
+        }
+        if (!on) {
+            if (mBatchFab != null && mBatchFab.getParent() != null) {
+                ((ViewGroup) mBatchFab.getParent()).removeView(mBatchFab);
+            }
+            return;
+        }
+        if (mBatchFab == null) {
+            mBatchFab = buildBatchFab();
+        }
+        if (mBatchFab.getParent() == null) {
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                    dpI(52), dpI(52), Gravity.BOTTOM | Gravity.START);
+            flp.leftMargin = dpI(16);
+            flp.bottomMargin = dpI(24);
+            host.addView(mBatchFab, flp);
+        }
+        mBatchFab.setVisibility(View.VISIBLE);
+        mBatchFab.bringToFront();
+        // 计数变化时更新角标
+        TextView cnt = mBatchFab.findViewWithTag("batch_count");
+        if (cnt != null) {
+            cnt.setText(String.valueOf(mSelected.size()));
+        }
+    }
+
+    /** 圆形 FAB：蓝底白字显示选中数量。 */
+    private FrameLayout buildBatchFab() {
+        Context c = getContext();
+        FrameLayout fab = new FrameLayout(c);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(F_ACCENT);
+        g.setStroke(Math.max(1, dpI(2)), 0xFFFFFFFF);
+        fab.setBackground(g);
+        fab.setElevation(dpI(10));
+        fab.setClickable(true);
+
+        TextView cnt = UiConfig.text(c, "0", 16f, 0xFFFFFFFF);
+        cnt.setTag("batch_count");
+        cnt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        cnt.setGravity(Gravity.CENTER);
+        fab.addView(cnt, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showBatchMenu();
+            }
+        });
+        return fab;
+    }
+
+    /** 批量操作菜单（卡片式，与文件菜单同风格）。 */
+    private void showBatchMenu() {
+        if (act == null) {
+            return;
+        }
+        final android.app.Dialog d = new android.app.Dialog(act);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        Context c = act;
 
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -2191,119 +3221,317 @@ public class FileBrowserPanel extends LinearLayout {
         bg.setColor(0xFFFFFFFF);
         bg.setCornerRadius(menuDp(24));
         col.setBackground(bg);
-        col.setPadding(menuDp(24), menuDp(20), menuDp(24), menuDp(16));
+        col.setPadding(menuDp(24), menuDp(20), menuDp(24), menuDp(12));
         col.setClipToOutline(true);
 
-        TextView t = UiConfig.text(c, "应用数据（" + all.size() + "）", 17f, 0xFF111111);
+        TextView t = UiConfig.text(c, "批量操作 · 已选 " + mSelected.size() + " 项",
+                16f, 0xFF111111);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         col.addView(t);
 
-        final android.widget.EditText et = new android.widget.EditText(c);
-        et.setSingleLine(true);
-        et.setHint("搜索应用名 / 包名…");
-        et.setTextColor(F_TEXT);
-        et.setHintTextColor(F_DIM);
-        GradientDrawable fbg = new GradientDrawable();
-        fbg.setColor(F_FIELD);
-        fbg.setCornerRadius(menuDp(10));
-        et.setBackground(fbg);
-        et.setPadding(menuDp(10), menuDp(8), menuDp(10), menuDp(8));
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        elp.topMargin = menuDp(10);
-        col.addView(et, elp);
+        View line = new View(c);
+        line.setBackgroundColor(0x14000000);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1));
+        llp.topMargin = menuDp(12);
+        col.addView(line, llp);
 
-        ScrollView sv = new ScrollView(c);
-        final LinearLayout list = new LinearLayout(c);
-        list.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(list, new ScrollView.LayoutParams(MATCH, WRAP));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, menuDp(400));
-        slp.topMargin = menuDp(8);
-        col.addView(sv, slp);
-
-        final Runnable[] rebuildRef = new Runnable[1];
-        rebuildRef[0] = new Runnable() {
-            @Override
-            public void run() {
-                list.removeAllViews();
-                String kw = et.getText() == null ? ""
-                        : et.getText().toString().toLowerCase(Locale.US).trim();
-                int added = 0;
-                for (final AppDataEntry e : all) {
-                    if (!kw.isEmpty()
-                            && !e.label.toLowerCase(Locale.US).contains(kw)) {
-                        continue;
+        String[] opts = {"全选当前目录", "反选", "复制", "剪切", "删除", "退出多选"};
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            final String label = opts[i];
+            boolean danger = "删除".equals(label);
+            TextView row = UiConfig.text(c, label, 15f,
+                    danger ? 0xFFE8481F : 0xFF222222);
+            row.setPadding(0, menuDp(15), 0, menuDp(15));
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if ("全选当前目录".equals(label)) {
+                        selectAllVisible();
+                    } else if ("反选".equals(label)) {
+                        invertSelection();
+                    } else if ("复制".equals(label)) {
+                        batchClip(false);
+                    } else if ("剪切".equals(label)) {
+                        batchClip(true);
+                    } else if ("删除".equals(label)) {
+                        batchDelete();
+                    } else if ("退出多选".equals(label)) {
+                        setSelectMode(false);
                     }
-                    LinearLayout row = new LinearLayout(c);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setPadding(0, menuDp(9), 0, menuDp(9));
-                    row.setClickable(true);
+                }
+            });
+            col.addView(row);
+            if (i < opts.length - 1) {
+                View l2 = new View(c);
+                l2.setBackgroundColor(0x0F000000);
+                col.addView(l2, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1)));
+            }
+        }
 
-                    android.widget.ImageView icon = new android.widget.ImageView(c);
-                    icon.setImageDrawable(e.icon);
-                    row.addView(icon, new LinearLayout.LayoutParams(menuDp(34), menuDp(34)));
+        d.setContentView(col);
+        d.setCanceledOnTouchOutside(true);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.82f);
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.30f;
+            w.setAttributes(lp);
+        }
+        com.rootterm.fm.Motion.dialogEnter(col);
+        d.show();
+    }
 
-                    LinearLayout texts = new LinearLayout(c);
-                    texts.setOrientation(LinearLayout.VERTICAL);
-                    TextView name = UiConfig.text(c, e.label, 13.5f, 0xFF222222);
-                    name.setSingleLine(true);
-                    name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-                    texts.addView(name);
-                    LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, WRAP, 1f);
-                    tl.leftMargin = menuDp(12);
-                    row.addView(texts, tl);
+    /** 反选。 */
+    private void invertSelection() {
+        java.util.ArrayList<String> now = new java.util.ArrayList<String>();
+        for (Entry e : visible) {
+            if (e == null || e.path == null || "..".equals(e.name)) {
+                continue;
+            }
+            now.add(e.path);
+        }
+        // 全选中 → 清空；否则补齐未选的
+        boolean allSelected = true;
+        for (String p2 : now) {
+            if (!mSelected.contains(p2)) {
+                allSelected = false;
+                break;
+            }
+        }
+        if (allSelected) {
+            mSelected.removeAll(now);
+        } else {
+            mSelected.addAll(now);
+        }
+        showBatchBar(true);
+        rebuildVisible();
+    }
 
-                    TextView arrow = UiConfig.text(c, "›", 15f, 0xFFAAAAAA);
-                    row.addView(arrow);
-
-                    row.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            d.dismiss();
-                            navigateTo(e.path);
+    private void batchDelete() {
+        if (mSelected.isEmpty()) {
+            toast("未选择任何条目");
+            return;
+        }
+        AlertDialog.Builder b = lightBuilder();
+        b.setTitle("批量删除");
+        b.setMessage("将永久删除 " + mSelected.size() + " 项（含目录内容），不可撤销。");
+        b.setPositiveButton("删除", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int w) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        int ok = 0, fail = 0;
+                        for (String p : mSelected) {
+                            int c = Shell.execSyncCode("rm -rf -- " + Shell.quote(p), 120000, new StringBuilder());
+                            if (c == 0) {
+                                ok++;
+                            } else {
+                                fail++;
+                            }
                         }
-                    });
-                    list.addView(row);
-                    View sep = new View(c);
-                    sep.setBackgroundColor(0x0F000000);
-                    list.addView(sep, new LinearLayout.LayoutParams(MATCH, menuDp(1)));
-                    added++;
-                    if (added >= 300) {
-                        break;
+                        final int fok = ok, ffail = fail;
+                        postUi(new Runnable() {
+                            @Override
+                            public void run() {
+                                toastLong("删除完成：成功 " + fok + "，失败 " + ffail);
+                                setSelectMode(false);
+                                reload();
+                            }
+                        });
                     }
-                }
-                if (added == 0) {
-                    list.addView(UiConfig.text(c, "无匹配", 13f, F_DIM));
-                }
-            }
-        };
-        rebuildRef[0].run();
-        et.addTextChangedListener(new android.text.TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s2, int a, int b2, int c2) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s2, int a, int b2, int c2) {
-            }
-
-            @Override
-            public void afterTextChanged(android.text.Editable s2) {
-                rebuildRef[0].run();
+                }, "batch-delete").start();
             }
         });
+        b.setNegativeButton("取消", null);
+        showAlert(b);
+    }
 
-        TextView close = UiConfig.text(c, "关闭", 15.5f, F_ACCENT);
-        close.setGravity(Gravity.END);
-        close.setPadding(0, menuDp(12), 0, 0);
-        close.setClickable(true);
-        close.setOnClickListener(new View.OnClickListener() {
+    /** 批量复制/剪切：把所有选中路径合并成一个 sh 片段交给剪贴板，粘贴时逐条执行。 */
+    private void batchClip(final boolean cut) {
+        if (mSelected.isEmpty()) {
+            toast("未选择任何条目");
+            return;
+        }
+        // 用，分隔多路径存进剪贴板；paste() 识别多行则走批量
+
+        StringBuilder sb = new StringBuilder();
+        for (String p : mSelected) {
+            sb.append(p).append('\n');
+        }
+        sClip = sb.toString().trim();
+        sCut = cut;
+        toastLong((cut ? "已剪切 " : "已复制 ") + mSelected.size() + " 项，到目标目录点「粘贴」");
+        setSelectMode(false);
+    }
+
+    private void navigateTo(String path) {
+        final String norm = normalize(path);
+        if (norm == null) {
+            toast("路径无效");
+            return;
+        }
+        if (norm.equals(cwd)) {
+            reload();
+            return;
+        }
+        pushHistory(norm);
+        animateListOut(null);   // 视觉反馈，不阻塞加载
+        loadPath(norm);         // 立刻开始读目录
+    }
+
+    /** 切换目录但不写历史（历史后退/前进、外部已确认的跳转使用）。 */
+    private void loadPath(String path) {
+        pendingAnimateIn = true;
+        cwd = path;
+        pendingSelect = null;
+        if (pathText != null) {
+            pathText.setText(cwd);
+        }
+        reload();
+    }
+
+    private void pushHistory(String path) {
+        if (path == null) {
+            return;
+        }
+        if (historyIndex >= 0 && historyIndex < history.size()
+                && path.equals(history.get(historyIndex))) {
+            return;
+        }
+        while (history.size() > historyIndex + 1) {
+            history.remove(history.size() - 1);
+        }
+        history.add(path);
+        historyIndex = history.size() - 1;
+        while (history.size() > HISTORY_MAX) {
+            history.remove(0);
+            historyIndex--;
+        }
+        if (historyIndex < 0) {
+            historyIndex = 0;
+        }
+    }
+
+    // ------------------------------------------------------------ 通用执行
+
+    private void execAction(final String cmd, final String okMsg) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                StringBuilder out = new StringBuilder();
+                int code = Shell.execSyncCode(cmd, 120000, out);
+                final int fc = code;
+                final String fo = out.toString();
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (fc == 0) {
+                            toastLong(okMsg);
+                            reload();
+                        } else {
+                            toastLong("失败(" + fc + ")：" + safeLine(fo, fc));
+                        }
+                    }
+                });
+            }
+        }, "filebrowser-action").start();
+    }
+
+    // ------------------------------------------------------------ 对话框（浅色）
+
+    private AlertDialog.Builder lightBuilder() {
+        return new AlertDialog.Builder(act, LIGHT_DIALOG);
+    }
+
+    /**
+     * 卡片式操作菜单：白色圆角卡片，标题在顶部，选项为独立行，
+     * 替代系统 AlertDialog 的通栏列表样式。
+     */
+        /** dp 换算（本方法内使用）。 */
+    private int menuDp(float v) {
+        return Math.round(v * getContext().getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * 卡片式操作菜单：贴合截图中常见的「紧凑列表」样式 ——
+     * 白色圆角卡片、每行独立、文字左侧对齐、无背景块、底部取消按钮。
+     */
+    private void menu(String title, String[] items, final DialogInterface.OnClickListener cb) {
+        if (act == null || items == null) {
+            return;
+        }
+        final android.app.Dialog d = new android.app.Dialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        Context c = act;
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(menuDp(24));
+        col.setBackground(bg);
+        int ph = menuDp(24), pt = menuDp(20), pb = menuDp(12);
+        col.setPadding(ph, pt, ph, pb);
+        col.setClipToOutline(true);
+
+        // 标题（单行，省略）
+        TextView t = UiConfig.text(c, title == null ? "" : title, 17f, 0xFF111111);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        col.addView(t);
+
+        // 选项：无背景、左对齐、行高 52dp，之间细分隔线
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            String it = items[i];
+            boolean danger = "删除".equals(it);
+
+            if (i > 0) {
+                View line = new View(c);
+                line.setBackgroundColor(0x0F000000);
+                col.addView(line, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1)));
+            }
+
+            TextView row = UiConfig.text(c, it, 15.5f,
+                    danger ? 0xFFE8481F : 0xFF222222);
+            row.setPadding(0, menuDp(15), 0, menuDp(15));
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if (cb != null) {
+                        cb.onClick(d, idx);
+                    }
+                }
+            });
+            col.addView(row);
+        }
+
+        // 取消：整行右对齐，蓝色
+        TextView cancel = UiConfig.text(c, "取消", 15.5f, F_ACCENT);
+        cancel.setGravity(Gravity.END);
+        cancel.setPadding(0, menuDp(14), 0, 0);
+        cancel.setClickable(true);
+        cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 d.dismiss();
             }
         });
-        col.addView(close);
+        col.addView(cancel);
 
         d.setContentView(col);
         d.setCanceledOnTouchOutside(true);
@@ -2314,13 +3542,68 @@ public class FileBrowserPanel extends LinearLayout {
                     android.graphics.Color.TRANSPARENT));
             w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             android.view.WindowManager.LayoutParams lp = w.getAttributes();
-            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.9f);
+            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.82f);
             lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
             lp.dimAmount = 0.30f;
             w.setAttributes(lp);
         }
         com.rootterm.fm.Motion.dialogEnter(col);
         d.show();
+    }
+
+    private AlertDialog showAlert(AlertDialog.Builder b) {
+        if (b == null || act == null) {
+            return null;
+        }
+        AlertDialog d;
+        try {
+            d = b.create();
+        } catch (Throwable t) {
+            try {
+                d = new AlertDialog.Builder(act).create();
+                d.setTitle("对话框");
+                d.setMessage("该弹窗主题在当前系统上不可用");
+            } catch (Throwable t2) {
+                toastLong("弹窗创建失败：" + t2);
+                return null;
+            }
+        }
+        showDialog(d);
+        return d;
+    }
+
+    private void showDialog(AlertDialog d) {
+        if (d == null) {
+            return;
+        }
+        if (activeDialog != null && activeDialog != d) {
+            try {
+                if (activeDialog.isShowing()) {
+                    activeDialog.dismiss();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        activeDialog = d;
+        try {
+            d.show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 外部「打开方式」跳转进来：定位到文件所在目录并选中该文件，
+     * 不自动安装 —— 用户可能只是想浏览/复制，装不装由他决定。
+     *
+     * @param dirPath 文件所在目录
+     * @param fileName 文件名
+     */
+    /**
+     * 外部「打开方式」跳转进来：导航到文件所在目录并选中该文件。
+     */
+    public void revealExternalFile(String dirPath, String fileName) {
+        pendingSelect = fileName;
+        navigateTo(dirPath);
     }
 
     /** 文本内容卡片弹窗（属性 / 安装结果 / 日志等），与菜单同风格。 */
@@ -2914,1414 +4197,12 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     /** 一次目录加载结果。 */
-    private static volatile String sLastRaw;
-
     private static final class LoadResult {
-        String rawDebug;
         final ArrayList<Entry> entries = new ArrayList<>();
         boolean denied;
         boolean truncated;
         String error = "";
         String spaceAvail = "";
         String spaceTotal = "";
-    }
-
-
-    // ---- 以下方法从 79f6b77 恢复（本次重构误删）----
-
-    private void navigateTo(String path) {
-        final String norm = normalize(path);
-        if (norm == null) {
-            toast("路径无效");
-            return;
-        }
-        if (norm.equals(cwd)) {
-            reload();
-            return;
-        }
-        pushHistory(norm);
-        animateListOut(null);   // 视觉反馈，不阻塞加载
-        loadPath(norm);         // 立刻开始读目录
-    }
-
-    private void loadPath(String path) {
-        pendingAnimateIn = true;
-        cwd = path;
-        pendingSelect = null;
-        if (pathText != null) {
-            pathText.setText(cwd);
-        }
-        reload();
-    }
-
-    private AlertDialog.Builder lightBuilder() {
-        return new AlertDialog.Builder(act, LIGHT_DIALOG);
-    }
-
-    private void rebuildBookmarks() {
-        if (mBookmarkRow == null) {
-            return;
-        }
-        final Context c = getContext();
-        mBookmarkRow.removeAllViews();
-
-        // 「应用数据」聚合入口：弹选择器（MT 管理器的应用数据 1/2 强化版）
-        mBookmarkRow.addView(chip(c, "应用数据 ▾", 0xFFE8F0FF, F_ACCENT,
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        showAppDataPicker();
-                    }
-                }, null));
-
-        for (final String[] b : builtinBookmarks()) {
-            mBookmarkRow.addView(chip(c, b[0], F_FIELD, F_TEXT, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    // 先探测目录可读性：root 身份下大部分目录都应可读，
-                    // 读不到时给用户明确原因，而不是跳过去看到空列表
-                    String probe = Shell.execSync(
-                            "ls " + Shell.quote(b[1]) + " >/dev/null 2>&1 && echo __OK__ || echo __NO__",
-                            8000);
-                    if (probe == null || !probe.contains("__OK__")) {
-                        toast("无法读取该目录（不存在或无权限）：" + b[1]);
-                        return;
-                    }
-                    navigateTo(b[1]);
-                }
-            }, null));
-        }
-
-        for (final String path : mBookmarks) {
-            String label = path.equals("/") ? "/" : path.substring(path.lastIndexOf('/') + 1);
-            if (label.isEmpty()) {
-                label = path;
-            }
-            mBookmarkRow.addView(chip(c, "★ " + label, 0xFFE8F0FF, F_ACCENT,
-                    new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            navigateTo(path);
-                        }
-                    },
-                    new View.OnLongClickListener() {
-                        @Override
-                        public boolean onLongClick(View v) {
-                            mBookmarks.remove(path);
-                            saveBookmarks();
-                            rebuildBookmarks();
-                            toast("已删除书签 " + path);
-                            return true;
-                        }
-                    }));
-        }
-
-        // 「+」添加当前目录
-        mBookmarkRow.addView(chip(c, "＋", F_FIELD, F_ACCENT, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!mBookmarks.contains(cwd)) {
-                    mBookmarks.add(cwd);
-                    saveBookmarks();
-                }
-                rebuildBookmarks();
-                toast("已收藏 " + cwd);
-            }
-        }, null));
-    }
-
-    private void loadBookmarks() {
-        mBookmarks.clear();
-        try {
-            String raw = bookmarkPrefs().getString("list", "");
-            if (raw != null && !raw.isEmpty()) {
-                for (String line : raw.split("\n")) {
-                    if (!line.trim().isEmpty()) {
-                        mBookmarks.add(line.trim());
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private void saveBookmarks() {
-        StringBuilder sb = new StringBuilder();
-        for (String b : mBookmarks) {
-            sb.append(b).append('\n');
-        }
-        try {
-            bookmarkPrefs().edit().putString("list", sb.toString()).apply();
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private void toggleSelect(Entry e) {
-        if (e == null || e.path == null || "..".equals(e.name)) {
-            return;
-        }
-        if (mSelected.contains(e.path)) {
-            mSelected.remove(e.path);
-        } else {
-            mSelected.add(e.path);
-        }
-        showBatchBar(true);
-        rebuildVisible();
-    }
-
-    private void selectAllVisible() {
-        for (Entry e : visible) {
-            if (e != null && e.path != null && !"..".equals(e.name)) {
-                mSelected.add(e.path);
-            }
-        }
-        showBatchBar(true);
-        rebuildVisible();
-    }
-
-    private void batchDelete() {
-        if (mSelected.isEmpty()) {
-            toast("未选择任何条目");
-            return;
-        }
-        AlertDialog.Builder b = lightBuilder();
-        b.setTitle("批量删除");
-        b.setMessage("将永久删除 " + mSelected.size() + " 项（含目录内容），不可撤销。");
-        b.setPositiveButton("删除", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface d, int w) {
-                new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        int ok = 0, fail = 0;
-                        for (String p : mSelected) {
-                            int c = Shell.execSyncCode("rm -rf -- " + Shell.quote(p), 120000, new StringBuilder());
-                            if (c == 0) {
-                                ok++;
-                            } else {
-                                fail++;
-                            }
-                        }
-                        final int fok = ok, ffail = fail;
-                        postUi(new Runnable() {
-                            @Override
-                            public void run() {
-                                toastLong("删除完成：成功 " + fok + "，失败 " + ffail);
-                                setSelectMode(false);
-                                reload();
-                            }
-                        });
-                    }
-                }, "batch-delete").start();
-            }
-        });
-        b.setNegativeButton("取消", null);
-        showAlert(b);
-    }
-
-    private void batchClip(final boolean cut) {
-        if (mSelected.isEmpty()) {
-            toast("未选择任何条目");
-            return;
-        }
-        // 用，分隔多路径存进剪贴板；paste() 识别多行则走批量
-
-        StringBuilder sb = new StringBuilder();
-        for (String p : mSelected) {
-            sb.append(p).append('\n');
-        }
-        sClip = sb.toString().trim();
-        sCut = cut;
-        toastLong((cut ? "已剪切 " : "已复制 ") + mSelected.size() + " 项，到目标目录点「粘贴」");
-        setSelectMode(false);
-    }
-
-    private void invertSelection() {
-        java.util.ArrayList<String> now = new java.util.ArrayList<String>();
-        for (Entry e : visible) {
-            if (e == null || e.path == null || "..".equals(e.name)) {
-                continue;
-            }
-            now.add(e.path);
-        }
-        // 全选中 → 清空；否则补齐未选的
-        boolean allSelected = true;
-        for (String p2 : now) {
-            if (!mSelected.contains(p2)) {
-                allSelected = false;
-                break;
-            }
-        }
-        if (allSelected) {
-            mSelected.removeAll(now);
-        } else {
-            mSelected.addAll(now);
-        }
-        showBatchBar(true);
-        rebuildVisible();
-    }
-
-    private void showBatchBar(boolean on) {
-        final ViewGroup host = (ViewGroup) (getParent() == null ? null : getParent().getParent());
-        if (host == null) {
-            return;
-        }
-        if (!on) {
-            if (mBatchFab != null && mBatchFab.getParent() != null) {
-                ((ViewGroup) mBatchFab.getParent()).removeView(mBatchFab);
-            }
-            return;
-        }
-        if (mBatchFab == null) {
-            mBatchFab = buildBatchFab();
-        }
-        if (mBatchFab.getParent() == null) {
-            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
-                    dpI(52), dpI(52), Gravity.BOTTOM | Gravity.START);
-            flp.leftMargin = dpI(16);
-            flp.bottomMargin = dpI(24);
-            host.addView(mBatchFab, flp);
-        }
-        mBatchFab.setVisibility(View.VISIBLE);
-        mBatchFab.bringToFront();
-        // 计数变化时更新角标
-        TextView cnt = mBatchFab.findViewWithTag("batch_count");
-        if (cnt != null) {
-            cnt.setText(String.valueOf(mSelected.size()));
-        }
-    }
-
-    private void showBatchMenu() {
-        if (act == null) {
-            return;
-        }
-        final android.app.Dialog d = new android.app.Dialog(act);
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        Context c = act;
-
-        LinearLayout col = new LinearLayout(c);
-        col.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFFFFFFF);
-        bg.setCornerRadius(menuDp(24));
-        col.setBackground(bg);
-        col.setPadding(menuDp(24), menuDp(20), menuDp(24), menuDp(12));
-        col.setClipToOutline(true);
-
-        TextView t = UiConfig.text(c, "批量操作 · 已选 " + mSelected.size() + " 项",
-                16f, 0xFF111111);
-        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        col.addView(t);
-
-        View line = new View(c);
-        line.setBackgroundColor(0x14000000);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1));
-        llp.topMargin = menuDp(12);
-        col.addView(line, llp);
-
-        String[] opts = {"全选当前目录", "反选", "复制", "剪切", "删除", "退出多选"};
-        for (int i = 0; i < opts.length; i++) {
-            final int idx = i;
-            final String label = opts[i];
-            boolean danger = "删除".equals(label);
-            TextView row = UiConfig.text(c, label, 15f,
-                    danger ? 0xFFE8481F : 0xFF222222);
-            row.setPadding(0, menuDp(15), 0, menuDp(15));
-            row.setClickable(true);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    d.dismiss();
-                    if ("全选当前目录".equals(label)) {
-                        selectAllVisible();
-                    } else if ("反选".equals(label)) {
-                        invertSelection();
-                    } else if ("复制".equals(label)) {
-                        batchClip(false);
-                    } else if ("剪切".equals(label)) {
-                        batchClip(true);
-                    } else if ("删除".equals(label)) {
-                        batchDelete();
-                    } else if ("退出多选".equals(label)) {
-                        setSelectMode(false);
-                    }
-                }
-            });
-            col.addView(row);
-            if (i < opts.length - 1) {
-                View l2 = new View(c);
-                l2.setBackgroundColor(0x0F000000);
-                col.addView(l2, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1)));
-            }
-        }
-
-        d.setContentView(col);
-        d.setCanceledOnTouchOutside(true);
-        android.view.Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-                    android.graphics.Color.TRANSPARENT));
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            android.view.WindowManager.LayoutParams lp = w.getAttributes();
-            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.82f);
-            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
-            lp.dimAmount = 0.30f;
-            w.setAttributes(lp);
-        }
-        com.rootterm.fm.Motion.dialogEnter(col);
-        d.show();
-    }
-
-    private void setSelectMode(boolean on) {
-        mSelectMode = on;
-        if (!on) {
-            mSelected.clear();
-        }
-        showBatchBar(on);
-        rebuildVisible();          // 刷新选中标记
-    }
-
-    private String[][] builtinBookmarks() {
-        String pkg = getContext().getPackageName();
-        return new String[][]{
-                {"本应用数据", "/data/user/0/" + pkg},
-                {"Android/data", "/storage/emulated/0/Android/data/" + pkg},
-                {"下载", "/sdcard/Download"},
-        };
-    }
-
-    private void showItemMenu(final Entry e) {
-        ArrayList<String> items = new ArrayList<>();
-        items.add("批量选择");
-        items.add("复制");
-        items.add("剪切");
-        items.add("粘贴");
-        items.add("重命名");
-        items.add("删除");
-        items.add("chmod");
-        items.add("属性");
-        items.add("分享");
-        items.add("复制路径");
-        if (isExecutable(e)) {
-            items.add("以 root 运行");
-        }
-        if (isTextLike(e)) {
-            items.add("编辑");
-        }
-        final String[] arr = items.toArray(new String[0]);
-        menu(e.name, arr, new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface d, int which) {
-                String label = arr[which];
-                if ("批量选择".equals(label)) {
-                    setSelectMode(true);
-                    toggleSelect(e);       // 长按的这条默认选上
-                } else if ("复制".equals(label)) {
-                    sClip = e.path;
-                    sCut = false;
-                    toast("已复制：" + e.name);
-                } else if ("剪切".equals(label)) {
-                    sClip = e.path;
-                    sCut = true;
-                    toast("已剪切：" + e.name);
-                } else if ("粘贴".equals(label)) {
-                    paste();
-                } else if ("重命名".equals(label)) {
-                    promptRename(e);
-                } else if ("删除".equals(label)) {
-                    confirmDelete(e);
-                } else if ("chmod".equals(label)) {
-                    promptChmod(e);
-                } else if ("属性".equals(label)) {
-                    showProps(e);
-                } else if ("分享".equals(label)) {
-                    sharePath(e);
-                } else if ("复制路径".equals(label)) {
-                    copyPath(e.path);
-                } else if ("以 root 运行".equals(label)) {
-                    runScript(e, true);
-                } else if ("编辑".equals(label)) {
-                    openEditor(e);
-                }
-            }
-        });
-    }
-
-    private void genericMenu(final Entry e) {
-        ArrayList<String> items = new ArrayList<>();
-        items.add("批量选择");
-        items.add("复制路径");
-        items.add("属性");
-        if (isTextLike(e)) {
-            items.add("编辑");
-        }
-        if (isExecutable(e)) {
-            items.add("以 root 运行");
-        }
-        items.add("分享");
-        items.add("删除");
-        final String[] arr = items.toArray(new String[0]);
-        menu(e.name, arr, new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface d, int which) {
-                String label = arr[which];
-                if ("批量选择".equals(label)) {
-                    setSelectMode(true);
-                    toggleSelect(e);
-                } else if ("复制路径".equals(label)) {
-                    copyPath(e.path);
-                } else if ("属性".equals(label)) {
-                    showProps(e);
-                } else if ("编辑".equals(label)) {
-                    openEditor(e);
-                } else if ("以 root 运行".equals(label)) {
-                    runScript(e, true);
-                } else if ("分享".equals(label)) {
-                    sharePath(e);
-                } else if ("删除".equals(label)) {
-                    confirmDelete(e);
-                }
-            }
-        });
-    }
-
-    private void paste() {
-        if (sClip == null || sClip.isEmpty()) {
-            toastLong("剪贴板为空：先长按文件「复制」或「剪切」");
-            return;
-        }
-        final boolean cut = sCut;
-        final List<String> items = new ArrayList<String>();
-        for (String line : sClip.split("\n")) {
-            String p = line.trim();
-            if (!p.isEmpty()) {
-                items.add(p);
-            }
-        }
-        if (items.isEmpty()) {
-            toastLong("剪贴板为空");
-            return;
-        }
-        if (items.size() == 1) {
-            pasteOne(items.get(0), cut);
-            return;
-        }
-        // 批量：全部移动/复制到当前目录，忽略个别失败
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                int ok = 0, fail = 0;
-                StringBuilder errs = new StringBuilder();
-                for (String src : items) {
-                    String name = basename(src);
-                    if (name.isEmpty()) {
-                        fail++;
-                        continue;
-                    }
-                    String dst = joinPath(cwd, name);
-                    if (dst.equals(src) || dst.startsWith(src.endsWith("/") ? src : src + "/")) {
-                        fail++;
-                        errs.append("跳过 ").append(name).append("（目标在源内）\n");
-                        continue;
-                    }
-                    StringBuilder o = new StringBuilder();
-                    int c = Shell.execSyncCode((cut ? "mv -f -- " : "cp -a -- ")
-                            + Shell.quote(src) + " " + Shell.quote(dst), 120000, o);
-                    if (c == 0) {
-                        ok++;
-                    } else {
-                        fail++;
-                        errs.append(name).append(": ").append(o.toString().trim()).append("\n");
-                    }
-                }
-                if (cut) {
-                    sClip = null;
-                    sCut = false;
-                }
-                final int fok = ok, ffail = fail;
-                final String ferr = errs.toString();
-                postUi(new Runnable() {
-                    @Override
-                    public void run() {
-                        toastLong("批量完成：成功 " + fok + "，失败 " + ffail);
-                        if (ffail > 0) {
-                            showTextDialog("失败明细", ferr);
-                        }
-                        reload();
-                    }
-                });
-            }
-        }, "paste-batch").start();
-    }
-
-    private void pasteOne(final String src, final boolean cut) {
-        String name = basename(src);
-        if (name.isEmpty()) {
-            toast("源路径无效");
-            return;
-        }
-        final String dst = joinPath(cwd, name);
-        if (dst.equals(src)) {
-            toast("源路径与目标路径相同");
-            return;
-        }
-        if (dst.startsWith(src.endsWith("/") ? src : src + "/")) {
-            toastLong("不能粘贴到源目录自身的子目录中");
-            return;
-        }
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String chk = Shell.execSync("test -e " + Shell.quote(dst) + " && echo __YES__ || echo __NO__",
-                        10000);
-                final boolean exists = chk != null && chk.contains("__YES__");
-                postUi(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (exists) {
-                            AlertDialog.Builder b = lightBuilder();
-                            b.setTitle("目标已存在");
-                            b.setMessage("是否覆盖？\n\n" + dst);
-                            b.setPositiveButton("覆盖", new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface d, int w) {
-                                    doPaste(src, dst, cut, true);
-                                }
-                            });
-                            b.setNegativeButton("取消", null);
-                            showAlert(b);
-                        } else {
-                            doPaste(src, dst, cut, false);
-                        }
-                    }
-                });
-            }
-        }, "filebrowser-paste-check").start();
-    }
-
-    private void doPaste(final String src, final String dst, final boolean cut, final boolean overwrite) {
-        String prefix = overwrite ? "rm -rf -- " + Shell.quote(dst) + " && " : "";
-        final String cmd = prefix + (cut ? "mv -- " : "cp -a -- ")
-                + Shell.quote(src) + " " + Shell.quote(dst);
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                StringBuilder out = new StringBuilder();
-                int code = Shell.execSyncCode(cmd, 120000, out);
-                final int fc = code;
-                final String fo = out.toString();
-                postUi(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (fc == 0) {
-                            toastLong(cut ? "已移动" : "已复制");
-                            if (cut) {
-                                sClip = null;
-                                sCut = false;
-                            }
-                            reload();
-                        } else {
-                            toastLong("操作失败：" + safeLine(fo, fc));
-                        }
-                    }
-                });
-            }
-        }, "filebrowser-paste").start();
-    }
-
-    private void confirmDelete(final Entry e) {
-        AlertDialog.Builder b = lightBuilder();
-        b.setTitle("确认删除");
-        b.setMessage("将永久删除" + (e.isDir ? "目录及其全部内容" : "文件") + "：\n\n"
-                + e.path + "\n\n此操作不可撤销。");
-        b.setPositiveButton("删除", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface d, int w) {
-                execAction("rm -rf -- " + Shell.quote(e.path), "已删除：" + e.name);
-            }
-        });
-        b.setNegativeButton("取消", null);
-        showAlert(b);
-    }
-
-    private void promptRename(final Entry e) {
-        promptInput("重命名", e.name, "新名称（不能包含 /）", new InputCallback() {
-            @Override
-            public void onInput(String s) {
-                if (!isValidName(s)) {
-                    toastLong("名称无效：不能为空、不能包含 / 或 \\");
-                    return;
-                }
-                String parent = parentOf(e.path);
-                if (parent == null) {
-                    parent = "/";
-                }
-                final String dst = joinPath(parent, s);
-                if (dst.equals(e.path)) {
-                    return;
-                }
-                execAction("mv -- " + Shell.quote(e.path) + " " + Shell.quote(dst), "已重命名为：" + s);
-            }
-        });
-    }
-
-    private void promptChmod(final Entry e) {
-        promptInput("chmod " + e.name, "644", "3~4 位八进制，如 644 / 755",
-                new InputCallback() {
-                    @Override
-                    public void onInput(String s) {
-                        if (s == null || !s.matches("[0-7]{3,4}")) {
-                            toastLong("权限格式无效：应为 3~4 位八进制（如 644）");
-                            return;
-                        }
-                        execAction("chmod " + s + " " + Shell.quote(e.path), "已修改权限：" + s);
-                    }
-                });
-    }
-
-    private void showProps(final Entry e) {
-        final String path = e.path;
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String out = Shell.execSync("stat -c '%n|%A|%U|%G|%s|%y' "
-                        + Shell.quote(path) + " 2>&1", 10000);
-                final String fo = out == null ? "" : out.trim();
-                postUi(new Runnable() {
-                    @Override
-                    public void run() {
-                        showTextDialog("属性", buildProps(e, fo));
-                    }
-                });
-            }
-        }, "filebrowser-stat").start();
-    }
-
-    private void copyPath(String path) {
-        try {
-            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("path", path));
-            }
-            toast("已复制路径");
-        } catch (Throwable t) {
-            toast("复制失败");
-        }
-    }
-
-    private void sharePath(final Entry e) {
-        if (act == null) {
-            return;
-        }
-        try {
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("*/*");
-            i.putExtra(Intent.EXTRA_STREAM, Uri.parse("file://" + e.path));
-            i.putExtra(Intent.EXTRA_TEXT, e.path);
-            act.startActivity(Intent.createChooser(i, "分享 " + e.name));
-        } catch (Throwable t) {
-            copyPath(e.path);
-            toastLong("分享失败（未配置 FileProvider），已复制路径");
-        }
-    }
-
-    private void openEditor(final Entry e) {
-        if (act == null) {
-            return;
-        }
-        FileEditor.open(act, e.path, new Runnable() {
-            @Override
-            public void run() {
-                reload();
-            }
-        });
-    }
-
-    private void smartInstall(final Entry e) {
-        toastLong("正在准备安装 " + e.name + " …");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                // 1) 体检：文件头。
-                // 注意：root 下 Java FileInputStream 读 /storage 上的文件
-                // 可能因 FUSE 权限返回 0 字节（报「非 ZIP」），用 shell dd 读最可靠
-                String headHex = Shell.execSync(
-                        "dd if=" + Shell.quote(e.path) + " bs=8 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n'",
-                        10000).trim();
-                if (headHex == null || headHex.length() < 8) {
-                    // 兜底：再用 Java 直读一次
-                    byte[] head = new byte[8];
-                    int got = 0;
-                    java.io.FileInputStream in = null;
-                    try {
-                        in = new java.io.FileInputStream(e.path);
-                        got = in.read(head);
-                    } catch (Throwable ignored) {
-                    } finally {
-                        try {
-                            if (in != null) {
-                                in.close();
-                            }
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    StringBuilder sb = new StringBuilder();
-                    for (int k = 0; k < got; k++) {
-                        sb.append(String.format(Locale.US, "%02x", head[k]));
-                    }
-                    headHex = sb.toString();
-                }
-                // PK\x03\x04 = 504b0304, PK\x05\x06 = 504b0506
-                String low = headHex.toLowerCase(Locale.US);
-                boolean zip = low.startsWith("504b0304") || low.startsWith("504b0506");
-                boolean html = low.startsWith("3c") || low.startsWith("efbbbf");
-                if (html || !zip) {
-                    postUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            showTextDialog("无法安装",
-                                    (html ? "这是网页错误页，不是安装包。\n"
-                                            + "下载被拦截或链接失效，请重新下载。"
-                                            : "文件头不是 ZIP，可能是下载不完整的残缺文件。\n"
-                                            + "请重新下载。"));
-                        }
-                    });
-                    return;
-                }
-
-                // 2) root 可用 → pm install（自动处理后缀与降级）
-                if (Shell.isRoot()) {
-                    StringBuilder out = new StringBuilder();
-                    String path = e.path;
-                    if (!e.name.toLowerCase(Locale.US).endsWith(".apk")) {
-                        String tmp = "/data/local/tmp/rootterm-install.apk";
-                        Shell.execSyncCode("cp -f " + Shell.quote(e.path) + " " + tmp
-                                + " && chmod 644 " + tmp, 60000, out);
-                        path = tmp;
-                        out.setLength(0);
-                    }
-                    String q = Shell.quote(path);
-                    String[] tries = {
-                            "pm install -r " + q,
-                            "pm install -r -d " + q,
-                            "pm install -r -d --user 0 " + q,
-                    };
-                    String all = "";
-                    int code = -1;
-                    for (String cmd : tries) {
-                        out.setLength(0);
-                        code = Shell.execSyncCode(cmd, 180000, out);
-                        all += "$ " + cmd + "\n" + out + "\n";
-                        if (containsIgnoreCase(out.toString(), "Success")) {
-                            final String name = e.name;
-                            postUi(new Runnable() {
-                                @Override
-                                public void run() {
-                                    toastLong("安装成功：" + name);
-                                }
-                            });
-                            return;
-                        }
-                        if (containsIgnoreCase(out.toString(), "UPDATE_INCOMPATIBLE")
-                                || containsIgnoreCase(out.toString(), "INSTALL_PARSE_FAILED")) {
-                            break;
-                        }
-                    }
-                    final String fo = all;
-                    postUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            showTextDialog("root 安装失败", fo
-                                    + "\n—— 可能原因 ——\n" + installHint(fo)
-                                    + "\n\n可尝试：系统安装器安装");
-                        }
-                    });
-                    return;
-                }
-
-                // 3) 无 root → 复制成 .apk 后走系统安装器
-                installAsApk(e);
-            }
-        }, "smart-install").start();
-    }
-
-    private void installApk(final Entry e) {
-        if (!Shell.isRoot()) {
-            AlertDialog.Builder b = lightBuilder();
-            b.setTitle("安装 APK 需要 root");
-            b.setMessage("当前身份为 " + Shell.identity() + "，无法调用系统安装器。\n\n"
-                    + "可以复制路径后从系统文件管理器手动安装。");
-            b.setPositiveButton("复制路径", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    copyPath(e.path);
-                }
-            });
-            b.setNegativeButton("关闭", null);
-            showAlert(b);
-            return;
-        }
-        toastLong("开始安装 " + e.name + " …（root 授权可能弹窗）");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                StringBuilder out = new StringBuilder();
-                String path = e.path;
-                // pm 对后缀挑剔：xxx.apk.1 这类先复制成 .apk 再装
-                if (!e.name.toLowerCase(Locale.US).endsWith(".apk")) {
-                    String tmp = "/data/local/tmp/rootterm-install.apk";
-                    String cp = "cp -f " + Shell.quote(e.path) + " " + tmp
-                            + " && chmod 644 " + tmp;
-                    int c = Shell.execSyncCode(cp, 60000, out);
-                    if (c != 0) {
-                        final String fo0 = out.toString();
-                        postUi(new Runnable() {
-                            @Override
-                            public void run() {
-                                toastLong("复制到临时目录失败：" + safeLine(fo0, -1));
-                                showTextDialog("安装失败", fo0);
-                            }
-                        });
-                        return;
-                    }
-                    path = tmp;
-                    out.setLength(0);
-                }
-
-                // 逐级降级尝试：不同 ROM / 状态对参数的接受程度不一样，
-                // 常见 255 失败换一种方式就能过
-                String q = Shell.quote(path);
-                String[] tries = {
-                        "pm install -r " + q,
-                        "pm install -r -d " + q,
-                        "pm install -r -d --user 0 " + q,
-                        "pm install -r -d -g -t " + q,
-                        "cmd package install -r -d " + q,
-                        "pm install -r -i com.android.vending " + q,
-                };
-                StringBuilder all = new StringBuilder();
-                int code = -1;
-                String o1 = "";
-                for (String cmd : tries) {
-                    out.setLength(0);
-                    code = Shell.execSyncCode(cmd, 180000, out);
-                    o1 = out.toString();
-                    all.append("$ ").append(cmd).append('\n').append(o1).append('\n');
-                    if (containsIgnoreCase(o1, "Success")) {
-                        AppLog.log("APK", "安装成功：" + cmd);
-                        break;
-                    }
-                    AppLog.log("APK", "安装失败：" + cmd + " → " + safeLine(o1, code));
-                    // 签名不一致 / 包冲突这类换参数也没用，直接停
-                    if (containsIgnoreCase(o1, "UPDATE_INCOMPATIBLE")
-                            || containsIgnoreCase(o1, "INSTALL_FAILED_INVALID_APK")
-                            || containsIgnoreCase(o1, "INSTALL_PARSE_FAILED")) {
-                        break;
-                    }
-                }
-                o1 = all.toString();
-                final int fc = code;
-                final String hint = installHint(o1);
-                final String fo = o1 + (hint.isEmpty() ? "" : "\n—— 可能原因 ——\n" + hint);
-                postUi(new Runnable() {
-                    @Override
-                    public void run() {
-                        boolean ok = containsIgnoreCase(fo, "Success");
-                        toastLong(ok ? "安装成功：" + e.name
-                                : "安装失败(" + fc + ")：" + safeLine(fo, fc));
-                        showTextDialog("安装结果 · " + e.name, fo.isEmpty() ? "(无输出)" : fo);
-                    }
-                });
-            }
-        }, "filebrowser-apk").start();
-    }
-
-    private void installAsApk(final Entry e) {
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final StringBuilder msg = new StringBuilder();
-                try {
-                    String name = e.name;
-                    String base = name.endsWith(".apk") ? name : name.replaceAll("\\.apk\\.\\d+$", ".apk");
-                    if (!base.endsWith(".apk")) {
-                        base = base + ".apk";
-                    }
-                    // 必须放到 ApkProvider 对外暴露的 update 目录，否则安装器读不到
-                    java.io.File dir = new java.io.File(getContext().getFilesDir(),
-                            ApkProvider.DIR);
-                    dir.mkdirs();
-                    java.io.File dst = new java.io.File(dir, base);
-                    java.io.FileInputStream in = new java.io.FileInputStream(e.path);
-                    java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
-                    try {
-                        byte[] buf = new byte[65536];
-                        int r;
-                        while ((r = in.read(buf)) > 0) {
-                            out.write(buf, 0, r);
-                        }
-                    } finally {
-                        try {
-                            in.close();
-                        } catch (Throwable ignored) {
-                        }
-                        try {
-                            out.close();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    msg.append("已复制为：").append(base).append('\n')
-                            .append("大小：").append(String.format(Locale.US, "%.2f MB",
-                                    dst.length() / 1048576f));
-                    final java.io.File target = dst;
-                    postUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            installFile(target, msg.toString());
-                        }
-                    });
-                } catch (Throwable t) {
-                    final String err = t.getMessage();
-                    postUi(new Runnable() {
-                        @Override
-                        public void run() {
-                            toast("复制失败：" + err);
-                        }
-                    });
-                }
-            }
-        }, "apk-copy").start();
-    }
-
-    private void installFile(final java.io.File apk, String note) {
-        try {
-            android.net.Uri uri = ApkProvider.uriFor(apk);
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().grantUriPermission(getContext().getPackageName(), uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            getContext().startActivity(i);
-            toast("已调起安装器" + (note == null || note.isEmpty() ? "" : "：" + note));
-        } catch (Throwable t) {
-            toast("调起安装器失败：" + t.getMessage() + "\n可尝试「以 root 安装」");
-        }
-    }
-
-    private void inspectApk(final Entry e) {
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final StringBuilder sb = new StringBuilder();
-                try {
-                    long size = new java.io.File(e.path).length();
-                    byte[] head = new byte[8];
-                    java.io.FileInputStream in = new java.io.FileInputStream(e.path);
-                    int got;
-                    try {
-                        got = in.read(head);
-                    } finally {
-                        try {
-                            in.close();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    boolean zip = got >= 4 && head[0] == 'P' && head[1] == 'K'
-                            && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
-                    boolean html = got >= 1 && (head[0] == '<'
-                            || (head[0] == 0xEF && got > 2 && head[1] == 0xBB && head[2] == 0xBF));
-                    sb.append("文件：").append(e.name).append('\n')
-                            .append("大小：").append(String.format(Locale.US, "%.2f MB", size / 1048576f))
-                            .append('\n');
-                    if (html) {
-                        sb.append("\n结论：这不是安装包，是一个网页。\n")
-                                .append("通常说明下载被拦截或链接已失效，请重新下载。");
-                    } else if (!zip) {
-                        sb.append("\n结论：文件头不是 ZIP（PK），不是有效 APK。\n")
-                                .append("可能是下载中断留下的残缺文件，请重新下载。");
-                    } else {
-                        android.content.pm.PackageInfo pi = getContext().getPackageManager()
-                                .getPackageArchiveInfo(e.path, 0);
-                        if (pi == null) {
-                            sb.append("\n结论：是 ZIP 但解析不出安装包信息，\n")
-                                    .append("可能下载不完整或不是 APK。");
-                        } else {
-                            sb.append("\n结论：有效安装包\n")
-                                    .append("包名：").append(pi.packageName).append('\n')
-                                    .append("版本：").append(pi.versionName)
-                                    .append(" (").append(pi.versionCode).append(")\n");
-                            if (!isApkLike(e.name.toLowerCase(Locale.US))
-                                    || !e.name.toLowerCase(Locale.US).endsWith(".apk")) {
-                                sb.append("\n注意：文件名后缀不是 .apk，安装器会拒绝。\n")
-                                        .append("请用下方「复制为 .apk 并安装」。");
-                            }
-                        }
-                    }
-                } catch (Throwable t) {
-                    sb.append("检测失败：").append(t.getMessage());
-                }
-                postUi(new Runnable() {
-                    @Override
-                    public void run() {
-                        AlertDialog.Builder b = lightBuilder();
-                        b.setTitle("安装包体检");
-                        b.setMessage(sb.toString());
-                        b.setPositiveButton("关闭", null);
-                        b.show();
-                    }
-                });
-            }
-        }, "apk-inspect").start();
-    }
-
-    static boolean isApkLike(String lowerName) {
-        if (lowerName == null) {
-            return false;
-        }
-        if (lowerName.endsWith(".apk")) {
-            return true;
-        }
-        // xxx.apk.1 / xxx.apk.2 …
-        int i = lowerName.lastIndexOf(".apk.");
-        if (i > 0) {
-            String tail = lowerName.substring(i + 5);
-            if (!tail.isEmpty()) {
-                for (int k = 0; k < tail.length(); k++) {
-                    if (!Character.isDigit(tail.charAt(k))) {
-                        return false;
-                    }
-                }
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private String metaText(Entry e) {
-        StringBuilder sb = new StringBuilder();
-        String t = shortTime(e == null ? null : e.time);
-        if (!t.isEmpty()) {
-            sb.append(t);
-        }
-        if (e != null && e.isLink && e.linkTarget != null && !e.linkTarget.isEmpty()) {
-            if (sb.length() > 0) {
-                sb.append("  ");
-            }
-            sb.append("-> ").append(e.linkTarget);
-        }
-        return sb.toString();
-    }
-
-    private RowHolder buildRow() {
-        RowHolder h = new RowHolder();
-
-        // miuix 超椭圆卡片行：外层用 padding 模拟条目间距（ListView item 不支持 margin）
-        LinearLayout wrap = new LinearLayout(ctx);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setLayoutParams(new AbsListView.LayoutParams(MATCH, WRAP));
-        wrap.setPadding(dpI(10), dpI(3), dpI(10), dpI(3));
-
-        MiuixCard card = new MiuixCard(ctx);
-        card.radiusDp(14);
-        card.fill(F_GLASS);
-        wrap.addView(card, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dpI(14), 0, dpI(14), 0);
-        row.setMinimumHeight(dpI(56));
-        card.addView(row, new FrameLayout.LayoutParams(MATCH, WRAP));
-
-        h.icon = new IconView(ctx);
-        row.addView(h.icon, new LinearLayout.LayoutParams(dpI(40), dpI(40)));
-
-        LinearLayout texts = new LinearLayout(ctx);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        tlp.leftMargin = dpI(14);
-        row.addView(texts, tlp);
-
-        h.name = UiConfig.text(ctx, "", 15f, F_TEXT);
-        h.name.setSingleLine(true);
-        h.name.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(h.name, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        h.meta = UiConfig.text(ctx, "", 11f, F_DIM);
-        h.meta.setSingleLine(true);
-        h.meta.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        mlp.topMargin = dpI(2);
-        texts.addView(h.meta, mlp);
-
-        wrap.setTag(h);
-        h.row = wrap;
-        return h;
-    }
-
-
-    // ---- 恢复批次 2 ----
-
-    private void menu(String title, String[] items, final DialogInterface.OnClickListener cb) {
-        if (act == null || items == null) {
-            return;
-        }
-        final android.app.Dialog d = new android.app.Dialog(act);
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-
-        Context c = act;
-        LinearLayout col = new LinearLayout(c);
-        col.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFFFFFFF);
-        bg.setCornerRadius(menuDp(24));
-        col.setBackground(bg);
-        int ph = menuDp(24), pt = menuDp(20), pb = menuDp(12);
-        col.setPadding(ph, pt, ph, pb);
-        col.setClipToOutline(true);
-
-        // 标题（单行，省略）
-        TextView t = UiConfig.text(c, title == null ? "" : title, 17f, 0xFF111111);
-        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        col.addView(t);
-
-        // 选项：无背景、左对齐、行高 52dp，之间细分隔线
-        for (int i = 0; i < items.length; i++) {
-            final int idx = i;
-            String it = items[i];
-            boolean danger = "删除".equals(it);
-
-            if (i > 0) {
-                View line = new View(c);
-                line.setBackgroundColor(0x0F000000);
-                col.addView(line, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1)));
-            }
-
-            TextView row = UiConfig.text(c, it, 15.5f,
-                    danger ? 0xFFE8481F : 0xFF222222);
-            row.setPadding(0, menuDp(15), 0, menuDp(15));
-            row.setClickable(true);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    d.dismiss();
-                    if (cb != null) {
-                        cb.onClick(d, idx);
-                    }
-                }
-            });
-            col.addView(row);
-        }
-
-        // 取消：整行右对齐，蓝色
-        TextView cancel = UiConfig.text(c, "取消", 15.5f, F_ACCENT);
-        cancel.setGravity(Gravity.END);
-        cancel.setPadding(0, menuDp(14), 0, 0);
-        cancel.setClickable(true);
-        cancel.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-            }
-        });
-        col.addView(cancel);
-
-        d.setContentView(col);
-        d.setCanceledOnTouchOutside(true);
-        d.setCancelable(true);
-        android.view.Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-                    android.graphics.Color.TRANSPARENT));
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            android.view.WindowManager.LayoutParams lp = w.getAttributes();
-            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.82f);
-            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
-            lp.dimAmount = 0.30f;
-            w.setAttributes(lp);
-        }
-        com.rootterm.fm.Motion.dialogEnter(col);
-        d.show();
-    }
-
-    private AlertDialog showAlert(AlertDialog.Builder b) {
-        if (b == null || act == null) {
-            return null;
-        }
-        AlertDialog d;
-        try {
-            d = b.create();
-        } catch (Throwable t) {
-            try {
-                d = new AlertDialog.Builder(act).create();
-                d.setTitle("对话框");
-                d.setMessage("该弹窗主题在当前系统上不可用");
-            } catch (Throwable t2) {
-                toastLong("弹窗创建失败：" + t2);
-                return null;
-            }
-        }
-        showDialog(d);
-        return d;
-    }
-
-    private void pushHistory(String path) {
-        if (path == null) {
-            return;
-        }
-        if (historyIndex >= 0 && historyIndex < history.size()
-                && path.equals(history.get(historyIndex))) {
-            return;
-        }
-        while (history.size() > historyIndex + 1) {
-            history.remove(history.size() - 1);
-        }
-        history.add(path);
-        historyIndex = history.size() - 1;
-        while (history.size() > HISTORY_MAX) {
-            history.remove(0);
-            historyIndex--;
-        }
-        if (historyIndex < 0) {
-            historyIndex = 0;
-        }
-    }
-
-
-    // ---- 恢复批次 3 ----
-
-    private int menuDp(float v) {
-        return Math.round(v * getContext().getResources().getDisplayMetrics().density);
-    }
-
-
-
-
-    // ---- 恢复批次 4 ----
-
-    /** 左侧圆形悬浮按钮：点击展开批量操作菜单。 */
-    private FrameLayout mBatchFab;
-
-    private FrameLayout buildBatchFab() {
-        Context c = getContext();
-        FrameLayout fab = new FrameLayout(c);
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(F_ACCENT);
-        g.setStroke(Math.max(1, dpI(2)), 0xFFFFFFFF);
-        fab.setBackground(g);
-        fab.setElevation(dpI(10));
-        fab.setClickable(true);
-        TextView cnt = UiConfig.text(c, "0", 16f, 0xFFFFFFFF);
-        cnt.setTag("batch_count");
-        cnt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        cnt.setGravity(Gravity.CENTER);
-        fab.addView(cnt, new FrameLayout.LayoutParams(MATCH, MATCH));
-        fab.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showBatchMenu();
-            }
-        });
-        return fab;
-    }
-
-    private void showBatchBarImpl(boolean on) {
-        final ViewGroup host = (ViewGroup) (getParent() == null ? null : getParent().getParent());
-        if (host == null) return;
-        if (!on) {
-            if (mBatchFab != null && mBatchFab.getParent() != null) {
-                ((ViewGroup) mBatchFab.getParent()).removeView(mBatchFab);
-            }
-            return;
-        }
-        if (mBatchFab == null) mBatchFab = buildBatchFab();
-        if (mBatchFab.getParent() == null) {
-            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
-                    dpI(52), dpI(52), Gravity.BOTTOM | Gravity.START);
-            flp.leftMargin = dpI(16);
-            flp.bottomMargin = dpI(24);
-            host.addView(mBatchFab, flp);
-        }
-        mBatchFab.setVisibility(View.VISIBLE);
-        mBatchFab.bringToFront();
-        TextView cnt = mBatchFab.findViewWithTag("batch_count");
-        if (cnt != null) cnt.setText(String.valueOf(mSelected.size()));
-    }
-
-    public void revealExternalFile(String dirPath, String fileName) {
-        pendingSelect = fileName;
-        navigateTo(dirPath);
-    }
-
-
-private View chip(Context c, String text, int bgColor, int textColor,
-                      View.OnClickListener click, View.OnLongClickListener longClick) {
-        TextView t = UiConfig.text(c, text, 11f, textColor);
-        t.setSingleLine(true);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(bgColor);
-        g.setCornerRadius(dpI(13));
-        t.setBackground(g);
-        t.setPadding(dpI(11), dpI(5), dpI(11), dpI(5));
-        t.setClickable(true);
-        t.setOnClickListener(click);
-        if (longClick != null) {
-            t.setOnLongClickListener(longClick);
-        }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        lp.rightMargin = dpI(6);
-        t.setLayoutParams(lp);
-        return t;
-    }
-
-
-private void execAction(final String cmd, final String okMsg) {
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                StringBuilder out = new StringBuilder();
-                int code = Shell.execSyncCode(cmd, 120000, out);
-                final int fc = code;
-                final String fo = out.toString();
-                postUi(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (fc == 0) {
-                            toastLong(okMsg);
-                            reload();
-                        } else {
-                            toastLong("失败(" + fc + ")：" + safeLine(fo, fc));
-                        }
-                    }
-                });
-            }
-        }, "filebrowser-action").start();
-    }
-
-private void showDialog(AlertDialog d) {
-        if (d == null) {
-            return;
-        }
-        if (activeDialog != null && activeDialog != d) {
-            try {
-                if (activeDialog.isShowing()) {
-                    activeDialog.dismiss();
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        activeDialog = d;
-        try {
-            d.show();
-        } catch (Throwable ignored) {
-        }
     }
 }
