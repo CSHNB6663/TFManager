@@ -177,7 +177,7 @@ public final class AppDataPicker {
 
     // ------------------------------------------------------------ 弹窗
 
-    /** 弹出选择器（搜索 + 图标列表），选中后回调路径。 */
+    /** 弹出选择器（搜索 + 图标列表），选中后跳转到双栏的当前激活栏。 */
     public static void show(final FileBrowserPanel panel) {
         final Context c = panel.getContext();
         loadAsync(c, new Callback() {
