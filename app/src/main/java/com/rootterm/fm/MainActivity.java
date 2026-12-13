@@ -618,41 +618,48 @@ public class MainActivity extends Activity {
         mNavSnapshot = new FrameLayout.LayoutParams(lp);
     }
 
-    /** 收缩：目录管理页用。从当前状态动画过渡到左下 56dp 圆球。 */
+    /** 收缩：目录管理页用。从当前居中胶囊平滑缩小+平移到左下圆球。 */
     private void collapseNavPillToOrb() {
         if (mNavPill == null) {
             return;
         }
-        if (mNavSnapshot == null) {
-            snapshotNavPill();
-        }
-        final FrameLayout.LayoutParams from = new FrameLayout.LayoutParams(mNavSnapshot);
-        final FrameLayout.LayoutParams to = new FrameLayout.LayoutParams(
-                dp(56), dp(56));
-        to.gravity = Gravity.BOTTOM | Gravity.START;
-        to.leftMargin = dp(16);
-        to.bottomMargin = Math.max(mInsetBottom, dp(10));
+        // 记录当前真实几何（居中状态）
+        final int screenW = getResources().getDisplayMetrics().widthPixels;
+        final float fromW = mNavPill.getWidth() > 0 ? mNavPill.getWidth() : dp(260);
+        final float fromH = mNavPill.getHeight() > 0 ? mNavPill.getHeight() : dp(64);
+        final float fromLeft = (screenW - fromW) / 2f;
+        final float fromBottom = Math.max(mInsetBottom, dp(14));
 
-        // 终态立即应用（gravity 无法插值，先切过去，位置用动画补）
-        mNavPill.setLayoutParams(to);
+        final float toW = dp(56);
+        final float toH = dp(56);
+        final float toLeft = dp(16);
+        final float toBottom = Math.max(mInsetBottom, dp(10));
+
+        // 固定尺寸（动画期间不再让容器自适应）
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+        lp.gravity = Gravity.NO_GRAVITY;          // 全程用 left/top 绝对定位，避免 gravity 瞬移
+        lp.width = (int) fromW;
+        lp.height = (int) fromH;
+        lp.leftMargin = (int) fromLeft;
+        lp.bottomMargin = (int) fromBottom;
+        mNavPill.setLayoutParams(lp);
 
         ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(320);
+        va.setDuration(340);
         va.setInterpolator(Motion.EMPHASIZED);
         va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator a) {
                 float t = (Float) a.getAnimatedValue();
                 FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-                // 尺寸：从 from 渐变到 56dp；gravity 切换后 x 位置由 leftMargin 插值
-                p.width = (int) (from.width + (to.width - from.width) * t);
-                p.height = (int) (from.height + (to.height - from.height) * t);
-                // 水平位置：居中 → 左边 16dp
-                float fromCx = from.gravity == (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)
-                        ? (getResources().getDisplayMetrics().widthPixels / 2f - from.width / 2f)
-                        : from.leftMargin;
-                float toCx = to.leftMargin;
-                p.leftMargin = (int) (fromCx + (toCx - fromCx) * t);
+                float w = fromW + (toW - fromW) * t;
+                float h = fromH + (toH - fromH) * t;
+                float left = fromLeft + (toLeft - fromLeft) * t;
+                float bottom = fromBottom + (toBottom - fromBottom) * t;
+                p.width = (int) w;
+                p.height = (int) h;
+                p.leftMargin = (int) left;
+                p.bottomMargin = (int) bottom;
                 mNavPill.setLayoutParams(p);
             }
         });
@@ -671,45 +678,50 @@ public class MainActivity extends Activity {
 
     private View.OnClickListener mOrbClickListener;
 
-    /** 展开：从圆球动画过渡回居中胶囊。 */
+    /** 展开：从左下圆球平滑放大+平移回居中胶囊。 */
     private void expandNavPill() {
         if (mNavPill == null) {
             return;
         }
-        final FrameLayout.LayoutParams from = new FrameLayout.LayoutParams(
-                (FrameLayout.LayoutParams) mNavPill.getLayoutParams());
-        final FrameLayout.LayoutParams to = mNavSnapshot != null
-                ? new FrameLayout.LayoutParams(mNavSnapshot)
-                : new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-        to.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        to.leftMargin = 0;
-        to.bottomMargin = Math.max(mInsetBottom, dp(14));
+        final int screenW = getResources().getDisplayMetrics().widthPixels;
+        FrameLayout.LayoutParams cur = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+        final float fromW = cur.width > 0 ? cur.width : dp(56);
+        final float fromH = cur.height > 0 ? cur.height : dp(56);
+        final float fromLeft = cur.leftMargin;
+        final float fromBottom = cur.bottomMargin;
 
-        mNavPill.setLayoutParams(to);
+        // 目标宽：按内容估回（约 260dp），居中
+        final float toW = dp(260);
+        final float toH = dp(64);
+        final float toLeft = (screenW - toW) / 2f;
+        final float toBottom = Math.max(mInsetBottom, dp(14));
+
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+        lp.gravity = Gravity.NO_GRAVITY;
+        mNavPill.setLayoutParams(lp);
+
         ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(320);
+        va.setDuration(340);
         va.setInterpolator(Motion.EMPHASIZED);
         va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator a) {
                 float t = (Float) a.getAnimatedValue();
                 FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-                float fromCx = from.leftMargin;
-                float toCx = getResources().getDisplayMetrics().widthPixels / 2f
-                        - p.width / 2f;
-                p.leftMargin = (int) (fromCx + (toCx - fromCx) * t);
-                p.width = (int) (from.width + (to.width - from.width) * t);
-                p.height = (int) (from.height + (to.height - from.height) * t);
+                p.width = (int) (fromW + (toW - fromW) * t);
+                p.height = (int) (fromH + (toH - fromH) * t);
+                p.leftMargin = (int) (fromLeft + (toLeft - fromLeft) * t);
+                p.bottomMargin = (int) (fromBottom + (toBottom - fromBottom) * t);
                 mNavPill.setLayoutParams(p);
             }
         });
         va.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator a) {
-                // 恢复 WRAP_CONTENT 让内容自适应
                 FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+                // 还原为居中 gravity，宽高自适应
+                p.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                p.leftMargin = 0;
                 p.width = ViewGroup.LayoutParams.WRAP_CONTENT;
                 p.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 mNavPill.setLayoutParams(p);
@@ -719,372 +731,9 @@ public class MainActivity extends Activity {
         mNavPill.setOnClickListener(null);
     }
 
-
-
-    private void animateNavPillForTabLegacy(int tab) {
-        if (mNavPill == null || !(mNavPill.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
-            return;
-        }
-        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-        final boolean files = tab == TAB_FILES;
-        mNavPill.animate().cancel();
-        if (files) {
-            // 缩到只剩第一个图标：宽变 64dp 圆形，移动到左下
-            mNavPill.animate()
-                    .scaleX(0.42f).scaleY(0.42f)
-                    .x(dp(40f)).y(dp(4f))
-                    .setInterpolator(Motion.EMPHASIZED)
-                    .setDuration(280)
-                    .withLayer()
-                    .start();
-            // 记住原 gravity 供还原（scale 之外还需要改变 gravity）
-            lp.gravity = Gravity.BOTTOM | Gravity.START;
-            lp.leftMargin = dp(16);
-            lp.bottomMargin = Math.max(mInsetBottom, dp(8));
-        } else {
-            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            lp.leftMargin = 0;
-            lp.bottomMargin = Math.max(mInsetBottom, dp(14));
-            mNavPill.animate()
-                    .scaleX(1f).scaleY(1f)
-                    .setInterpolator(Motion.EMPHASIZED)
-                    .setDuration(280)
-                    .withLayer()
-                    .start();
-        }
-        mNavPill.setLayoutParams(lp);
-    }
-
-    // ------------------------------------------------------------ 启动动画
-
-    /** 动画播放期间为 true：所有启动弹窗都排队等它播完。 */
-    private boolean mSplashActive;
-    private final java.util.ArrayList<Runnable> mAfterSplash =
-            new java.util.ArrayList<Runnable>();
-
-    /** 启动动画期间要弹的东西先存起来，播完再执行。 */
-    private void runAfterSplash(Runnable r) {
-        if (mSplashActive) {
-            mAfterSplash.add(r);
-        } else {
-            r.run();
-        }
-    }
-
-    private void flushAfterSplash() {
-        if (mAfterSplash.isEmpty()) {
-            return;
-        }
-        java.util.ArrayList<Runnable> copy = new java.util.ArrayList<Runnable>(mAfterSplash);
-        mAfterSplash.clear();
-        for (Runnable r : copy) {
-            try {
-                r.run();
-            } catch (Throwable t) {
-                AppLog.log("SPLASH", "延后任务失败", t);
-            }
-        }
-    }
-
-    /**
-     * 首装首次启动：先只把动画铺在窗口上，主界面等动画播完才上屏。
-     * 这样页面不会在动画背后闪一下，也不会被赞助/更新弹窗盖住。
-     */
-    private void startSplashThen(final android.view.View root) {
-        mSplashActive = true;
-        final android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
-        shell.setBackgroundColor(0xFFFAFAFC);
-        final SplashView splash = new SplashView(this);
-        shell.addView(splash, new android.widget.FrameLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(shell);
-
-        splash.setLevel(Motion.LEVEL);
-        splash.setOnFinish(new SplashView.OnFinish() {
-            @Override
-            public void onFinish() {
-                mSplashActive = false;
-                try {
-                    setContentView(root);       // 动画结束才让界面出现
-                } catch (Throwable t) {
-                    AppLog.log("SPLASH", "切换主界面失败", t);
-                }
-                SplashView.markPlayed(MainActivity.this);
-                AppLog.log("APP", "splash 播放完成，进入应用");
-                flushAfterSplash();
-            }
-        });
-        splash.post(new Runnable() {
-            @Override
-            public void run() {
-                splash.start();
-            }
-        });
-    }
-
-    /** 滚动停止后刷新一次底栏磨砂底（滚动过程中不抓，避免抢 GPU）。 */
-    private Runnable mBackdropRefresh;
-
-    private void installScrollBackdropRefresh() {
-        if (mPages == null) {
-            return;
-        }
-        try {
-            mPages.getViewTreeObserver().addOnScrollChangedListener(
-                    new android.view.ViewTreeObserver.OnScrollChangedListener() {
-                        @Override
-                        public void onScrollChanged() {
-                            if (mMiuixNav == null) {
-                                return;
-                            }
-                            if (mBackdropRefresh != null) {
-                                mPages.removeCallbacks(mBackdropRefresh);
-                            }
-                            mBackdropRefresh = new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (mMiuixNav != null) {
-                                        mMiuixNav.refreshBackdrop();
-                                    }
-                                }
-                            };
-                            mPages.postDelayed(mBackdropRefresh, 380);
-                        }
-                    });
-        } catch (Throwable t) {
-            AppLog.log("UI", "滚动磨砂监听挂载失败", t);
-        }
-    }
-
-    // ------------------------------------------------------------ 外部「打开方式」
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        handleViewIntent(intent);
-    }
-
-    /**
-     * 其他 App 用「打开方式」把文件交给本应用时：
-     * APK（含 .apk.1 等任意后缀）→ 走智能安装；其它类型 → 提示不支持。
-     */
-    private void handleViewIntent(Intent it) {
-        if (it == null || !Intent.ACTION_VIEW.equals(it.getAction())) {
-            return;
-        }
-        try {
-            android.net.Uri uri = it.getData();
-            if (uri == null) {
-                return;
-            }
-            String name = null;
-            if ("file".equals(uri.getScheme())) {
-                name = new java.io.File(uri.getPath()).getName();
-            } else {
-                try {
-                    android.database.Cursor cs = getContentResolver().query(uri, null, null, null, null);
-                    if (cs != null) {
-                        try {
-                            int ci = cs.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                            if (ci >= 0 && cs.moveToFirst()) {
-                                name = cs.getString(ci);
-                            }
-                        } finally {
-                            cs.close();
-                        }
-                    }
-                } catch (Throwable ignored) {
-                }
-                if (name == null) {
-                    String p = uri.getLastPathSegment();
-                    if (p != null) {
-                        name = p.substring(p.lastIndexOf('/') + 1);
-                    }
-                }
-            }
-            // content://（QQ/微信等）的 URI 只在授权瞬间可读，之后源文件
-            // 可能被清理；先把文件转存到 Download/QQ接收/，再定位到转存位置。
-            // file:// 则直接定位原目录。
-            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
-                java.io.File f = new java.io.File(uri.getPath());
-                final String dir = f.getParent();
-                final String fn = f.getName();
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            ensureFiles();
-                            if (mFiles != null) {
-                                mFiles.activePane().revealExternalFile(dir, fn);
-                            }
-                            toastLong("已定位到 " + fn);
-                        } catch (Throwable t) {
-                            AppLog.log("VIEW", "定位失败", t);
-                        }
-                    }
-                });
-                return;
-            }
-            // content://（QQ/微信等）：优先用真实路径定位；
-            // Android 5+ 的 content URI 不带真实路径时，从授权查询里拿不到父目录，
-            // 此时退回「复制到缓存 → 定位」单一路径，不再转存到公共目录
-            try {
-                String real = null;
-                android.database.Cursor cs = getContentResolver().query(uri,
-                        new String[]{android.provider.MediaStore.MediaColumns.DATA},
-                        null, null, null);
-                if (cs != null) {
-                    try {
-                        if (cs.moveToFirst()) {
-                            int ci = cs.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA);
-                            if (ci >= 0) {
-                                real = cs.getString(ci);
-                            }
-                        }
-                    } finally {
-                        cs.close();
-                    }
-                }
-                if (real != null && !real.isEmpty()) {
-                    java.io.File f = new java.io.File(real);
-                    final String dir = f.getParent();
-                    final String fn = f.getName();
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                ensureFiles();
-                                if (mFiles != null) {
-                                    mFiles.activePane().revealExternalFile(dir, fn);
-                                }
-                                toastLong("已定位到 " + fn);
-                            } catch (Throwable t) {
-                                AppLog.log("VIEW", "定位失败", t);
-                            }
-                        }
-                    });
-                    return;
-                }
-            } catch (Throwable ignored) {
-            }
-            // 拿不到真实路径：直接进文件管理，打开「最近定位」所在栏，让用户自己找
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        ensureFiles();
-                        selectTab(1);
-                        toastLong("无法解析源路径，已打开文件管理，请在 QQ 的"
-                                + " file_recv 目录查找");
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-        } catch (Throwable t) {
-            AppLog.log("VIEW", "处理外部打开失败", t);
-        }
-    }
-
-    /** 把 content:// 或 file:// 的 APK 复制到可读位置再走 smartInstall 流程。 */
-    private void installFromUri(final android.net.Uri uri, final String name) {
-        try {
-            java.io.File dir = new java.io.File(getFilesDir(), ApkProvider.DIR);
-            if (!dir.exists() && !dir.mkdirs()) {
-                throw new Exception("无法创建临时目录");
-            }
-            String base = name.endsWith(".apk") ? name
-                    : name.replaceAll("\\.apk\\.\\d+$", ".apk");
-            if (!base.endsWith(".apk")) {
-                base = base + ".apk";
-            }
-            java.io.File dst = new java.io.File(dir, base);
-            java.io.InputStream in = getContentResolver().openInputStream(uri);
-            if (in == null) {
-                throw new Exception("无法读取该文件");
-            }
-            java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
-            long total = 0;
-            try {
-                byte[] buf = new byte[65536];
-                int r;
-                while ((r = in.read(buf)) > 0) {
-                    out.write(buf, 0, r);
-                    total += r;
-                }
-            } finally {
-                try {
-                    in.close();
-                } catch (Throwable ignored) {
-                }
-                try {
-                    out.close();
-                } catch (Throwable ignored) {
-                }
-            }
-            AppLog.log("VIEW", "复制完成 " + total + " 字节 → " + dst.getName());
-
-            // 复用 pm install 逐级降级链（与文件管理 smartInstall 一致）
-            StringBuilder outS = new StringBuilder();
-            String q = Shell.quote(dst.getAbsolutePath());
-            String[] tries = {
-                    "pm install -r " + q,
-                    "pm install -r -d " + q,
-                    "pm install -r -d --user 0 " + q,
-            };
-            String all = "";
-            boolean ok = false;
-            for (String cmd : tries) {
-                outS.setLength(0);
-                int code = Shell.execSyncCode(cmd, 180000, outS);
-                all += "$ " + cmd + "\n" + outS + "\n";
-                if (containsIgnoreCaseIgnoreCase(outS.toString(), "Success")) {
-                    ok = true;
-                    break;
-                }
-                if (outS.toString().toUpperCase(java.util.Locale.US).contains("UPDATE_INCOMPATIBLE")
-                        || outS.toString().toUpperCase(java.util.Locale.US).contains("INSTALL_PARSE_FAILED")) {
-                    break;
-                }
-            }
-            final String fo = all;
-            final boolean fok = ok;
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    if (fok) {
-                        toastLong("安装成功：" + name);
-                    } else {
-                        showTextDialog("安装失败 · " + name,
-                                fo + "\n—— 可能原因 ——\n" + installHintFromOutput(fo));
-                    }
-                }
-            });
-        } catch (final Throwable t) {
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    showTextDialog("安装失败", String.valueOf(t.getMessage()));
-                }
-            });
-        }
-    }
-
     private void toastLong(String msg) {
         try {
             android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** 简易文本弹窗（外部打开安装结果用）。 */
-    private void showTextDialog(String title, String body) {
-        try {
-            MiuixWindow.builder(this)
-                    .title(title)
-                    .message(body == null ? "" : body)
-                    .positive("关闭", null)
-                    .show();
         } catch (Throwable ignored) {
         }
     }
@@ -4815,5 +4464,219 @@ public class MainActivity extends Activity {
         g.setCornerRadius(UiConfig.dp(this, radiusDp));
         g.setStroke(Math.max(1, dp(0.8f)), stroke);
         return g;
+    }
+
+    private boolean mSplashActive;
+    /** 滚动停止后的磨砂刷新任务（防抖）。 */
+    private Runnable mBackdropRefresh;
+    private final java.util.ArrayList<Runnable> mAfterSplash =
+            new java.util.ArrayList<Runnable>();
+
+    /** 启动动画期间要弹的东西先存起来，播完再执行。 */
+
+
+
+    private void startSplashThen(final android.view.View root) {
+        mSplashActive = true;
+        final android.widget.FrameLayout shell = new android.widget.FrameLayout(this);
+        shell.setBackgroundColor(0xFFFAFAFC);
+        final SplashView splash = new SplashView(this);
+        shell.addView(splash, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(shell);
+
+        splash.setLevel(Motion.LEVEL);
+        splash.setOnFinish(new SplashView.OnFinish() {
+            @Override
+            public void onFinish() {
+                mSplashActive = false;
+                try {
+                    setContentView(root);       // 动画结束才让界面出现
+                } catch (Throwable t) {
+                    AppLog.log("SPLASH", "切换主界面失败", t);
+                }
+                SplashView.markPlayed(MainActivity.this);
+                AppLog.log("APP", "splash 播放完成，进入应用");
+                flushAfterSplash();
+            }
+        });
+        splash.post(new Runnable() {
+            @Override
+            public void run() {
+                splash.start();
+            }
+        });
+    }
+
+    private void runAfterSplash(Runnable r) {
+        if (mSplashActive) {
+            mAfterSplash.add(r);
+        } else {
+            r.run();
+        }
+    }
+
+    private void flushAfterSplash() {
+        if (mAfterSplash.isEmpty()) {
+            return;
+        }
+        java.util.ArrayList<Runnable> copy = new java.util.ArrayList<Runnable>(mAfterSplash);
+        mAfterSplash.clear();
+        for (Runnable r : copy) {
+            try {
+                r.run();
+            } catch (Throwable t) {
+                AppLog.log("SPLASH", "延后任务失败", t);
+            }
+        }
+    }
+
+    private void installScrollBackdropRefresh() {
+        if (mPages == null) {
+            return;
+        }
+        try {
+            mPages.getViewTreeObserver().addOnScrollChangedListener(
+                    new android.view.ViewTreeObserver.OnScrollChangedListener() {
+                        @Override
+                        public void onScrollChanged() {
+                            if (mMiuixNav == null) {
+                                return;
+                            }
+                            if (mBackdropRefresh != null) {
+                                mPages.removeCallbacks(mBackdropRefresh);
+                            }
+                            mBackdropRefresh = new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (mMiuixNav != null) {
+                                        mMiuixNav.refreshBackdrop();
+                                    }
+                                }
+                            };
+                            mPages.postDelayed(mBackdropRefresh, 380);
+                        }
+                    });
+        } catch (Throwable t) {
+            AppLog.log("UI", "滚动磨砂监听挂载失败", t);
+        }
+    }
+
+    private void handleViewIntent(Intent it) {
+        if (it == null || !Intent.ACTION_VIEW.equals(it.getAction())) {
+            return;
+        }
+        try {
+            android.net.Uri uri = it.getData();
+            if (uri == null) {
+                return;
+            }
+            String name = null;
+            if ("file".equals(uri.getScheme())) {
+                name = new java.io.File(uri.getPath()).getName();
+            } else {
+                try {
+                    android.database.Cursor cs = getContentResolver().query(uri, null, null, null, null);
+                    if (cs != null) {
+                        try {
+                            int ci = cs.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                            if (ci >= 0 && cs.moveToFirst()) {
+                                name = cs.getString(ci);
+                            }
+                        } finally {
+                            cs.close();
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (name == null) {
+                    String p = uri.getLastPathSegment();
+                    if (p != null) {
+                        name = p.substring(p.lastIndexOf('/') + 1);
+                    }
+                }
+            }
+            // content://（QQ/微信等）的 URI 只在授权瞬间可读，之后源文件
+            // 可能被清理；先把文件转存到 Download/QQ接收/，再定位到转存位置。
+            // file:// 则直接定位原目录。
+            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                java.io.File f = new java.io.File(uri.getPath());
+                final String dir = f.getParent();
+                final String fn = f.getName();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            ensureFiles();
+                            if (mFiles != null) {
+                                mFiles.activePane().revealExternalFile(dir, fn);
+                            }
+                            toastLong("已定位到 " + fn);
+                        } catch (Throwable t) {
+                            AppLog.log("VIEW", "定位失败", t);
+                        }
+                    }
+                });
+                return;
+            }
+            // content://（QQ/微信等）：优先用真实路径定位；
+            // Android 5+ 的 content URI 不带真实路径时，从授权查询里拿不到父目录，
+            // 此时退回「复制到缓存 → 定位」单一路径，不再转存到公共目录
+            try {
+                String real = null;
+                android.database.Cursor cs = getContentResolver().query(uri,
+                        new String[]{android.provider.MediaStore.MediaColumns.DATA},
+                        null, null, null);
+                if (cs != null) {
+                    try {
+                        if (cs.moveToFirst()) {
+                            int ci = cs.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA);
+                            if (ci >= 0) {
+                                real = cs.getString(ci);
+                            }
+                        }
+                    } finally {
+                        cs.close();
+                    }
+                }
+                if (real != null && !real.isEmpty()) {
+                    java.io.File f = new java.io.File(real);
+                    final String dir = f.getParent();
+                    final String fn = f.getName();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                ensureFiles();
+                                if (mFiles != null) {
+                                    mFiles.activePane().revealExternalFile(dir, fn);
+                                }
+                                toastLong("已定位到 " + fn);
+                            } catch (Throwable t) {
+                                AppLog.log("VIEW", "定位失败", t);
+                            }
+                        }
+                    });
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+            // 拿不到真实路径：直接进文件管理，打开「最近定位」所在栏，让用户自己找
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        ensureFiles();
+                        selectTab(1);
+                        toastLong("无法解析源路径，已打开文件管理，请在 QQ 的"
+                                + " file_recv 目录查找");
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            AppLog.log("VIEW", "处理外部打开失败", t);
+        }
     }
 }
