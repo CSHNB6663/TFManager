@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
         // 固定玻璃配色（已移除 Monet 动态取色）
         ThemeColors.init(this);
         Motion.loadLevel(this);
+        Shell.loadExecMode(this);
         com.miuix.glass.MiuixGlass.detectLowPower(this);
         JankMonitor.start();
         C_BG = ThemeColors.SURFACE;
@@ -2266,6 +2267,25 @@ public class MainActivity extends Activity {
                     public void onChanged(boolean checked) {
                         UiConfig.setCompatMode(MainActivity.this, checked);
                         toast(checked ? "已切换：系统 sh（兼容）" : "已切换：内置 bash + 环境注入");
+                    }
+                });
+        runMode.clickRow("执行方式", "常规 su -c / 管道（隐蔽，命令不出现在进程参数里）",
+                Shell.execMode() == Shell.MODE_PIPE ? "管道" : "常规",
+                new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        final String[] opts = {"常规（su -c）", "管道（隐蔽执行）"};
+                        OptionSheet.show(MainActivity.this, v, opts, Shell.execMode(),
+                                new OptionSheet.OnPick() {
+                                    @Override
+                                    public void onPick(int index) {
+                                        Shell.setExecMode(MainActivity.this, index);
+                                        toast(index == Shell.MODE_PIPE
+                                                ? "已切换：管道执行（隐蔽）"
+                                                : "已切换：常规执行");
+                                        refreshSettingsPage();
+                                    }
+                                });
                     }
                 });
         page.addView(runMode.build());

@@ -45,6 +45,41 @@ public final class Shell {
     private static volatile boolean sProbed = false;
     private static volatile String sSuBin = "su";
 
+    /**
+     * 执行方式。
+     * <ul>
+     *   <li>0 常规：{@code su -c "<命令>"}，命令会出现在进程参数里</li>
+     *   <li>1 管道：只启动 {@code su}，把命令写进它的 stdin，
+     *       进程参数里看不到命令内容（隐蔽执行）</li>
+     * </ul>
+     */
+    public static final int MODE_NORMAL = 0;
+    public static final int MODE_PIPE = 1;
+    private static volatile int sExecMode = MODE_NORMAL;
+
+    /** 从偏好读取执行方式（启动时调用）。 */
+    public static void loadExecMode(android.content.Context c) {
+        try {
+            sExecMode = c.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+                    .getInt("exec_mode", MODE_NORMAL);
+        } catch (Throwable ignored) {
+            sExecMode = MODE_NORMAL;
+        }
+    }
+
+    public static void setExecMode(android.content.Context c, int mode) {
+        sExecMode = mode == MODE_PIPE ? MODE_PIPE : MODE_NORMAL;
+        try {
+            c.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+                    .edit().putInt("exec_mode", sExecMode).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static int execMode() {
+        return sExecMode;
+    }
+
     private Shell() {
     }
 
@@ -305,9 +340,12 @@ public final class Shell {
     }
 
     private static Process start(String cmd) throws IOException {
+        final boolean pipe = sExecMode == MODE_PIPE && sRoot;
         String[] argv;
         if (sRoot) {
-            argv = new String[]{sSuBin, "-c", cmd};
+            // 管道模式下 argv 里只有 su，命令内容通过 stdin 传递，
+            // 其它进程读 /proc/<pid>/cmdline 看不到执行了什么
+            argv = pipe ? new String[]{sSuBin} : new String[]{sSuBin, "-c", cmd};
         } else {
             argv = new String[]{"/system/bin/sh", "-c", cmd};
         }
@@ -317,7 +355,11 @@ public final class Shell {
         Process p = pb.start();
         try {
             OutputStream os = p.getOutputStream();
-            os.write("/system/bin/sh /dev/null\n".getBytes("UTF-8"));
+            if (pipe) {
+                os.write((cmd + "\nexit\n").getBytes("UTF-8"));
+            } else {
+                os.write("/system/bin/sh /dev/null\n".getBytes("UTF-8"));
+            }
             os.flush();
         } catch (Throwable ignored) {
             // stdin 不可用不影响绝大多数命令

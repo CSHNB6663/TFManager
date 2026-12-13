@@ -244,6 +244,11 @@ public class FileBrowserPanel extends LinearLayout {
     private final ArrayList<Entry> visible = new ArrayList<>();
 
     private String cwd = "/";
+
+    // ---------------- 书签条 ----------------
+    /** 用户书签（持久化到 SharedPreferences 的 fb_bookmarks）。 */
+    private final java.util.ArrayList<String> mBookmarks = new java.util.ArrayList<String>();
+    private LinearLayout mBookmarkRow;
     private boolean showHidden = false;
     private int sortMode = SORT_NAME;
     private String pendingSelect = null;
@@ -368,6 +373,19 @@ public class FileBrowserPanel extends LinearLayout {
         pill.addView(pathText, new LinearLayout.LayoutParams(0, WRAP, 1f));
         row1.addView(pill, new LinearLayout.LayoutParams(0, WRAP, 1f));
         header.addView(row1, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // 书签条：常用目录 + 用户书签 + 「+」添加当前目录
+        android.widget.HorizontalScrollView hs =
+                new android.widget.HorizontalScrollView(ctx);
+        hs.setHorizontalScrollBarEnabled(false);
+        mBookmarkRow = new LinearLayout(ctx);
+        mBookmarkRow.setOrientation(LinearLayout.HORIZONTAL);
+        mBookmarkRow.setGravity(Gravity.CENTER_VERTICAL);
+        mBookmarkRow.setPadding(0, dpI(6), 0, 0);
+        hs.addView(mBookmarkRow, new android.widget.FrameLayout.LayoutParams(WRAP, WRAP));
+        header.addView(hs, new LinearLayout.LayoutParams(MATCH, WRAP));
+        loadBookmarks();
+        rebuildBookmarks();
 
         // 第二行：统计（文件夹/文件/储存） + ROOT/USER 小字
         LinearLayout row3 = new LinearLayout(ctx);
@@ -2269,6 +2287,126 @@ public class FileBrowserPanel extends LinearLayout {
                 navigateTo(s);
             }
         });
+    }
+
+    // ---------------------------------------------------------------- 书签
+
+    private android.content.SharedPreferences bookmarkPrefs() {
+        return getContext().getSharedPreferences("fb_bookmarks",
+                android.content.Context.MODE_PRIVATE);
+    }
+
+    private void loadBookmarks() {
+        mBookmarks.clear();
+        try {
+            String raw = bookmarkPrefs().getString("list", "");
+            if (raw != null && !raw.isEmpty()) {
+                for (String line : raw.split("\n")) {
+                    if (!line.trim().isEmpty()) {
+                        mBookmarks.add(line.trim());
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void saveBookmarks() {
+        StringBuilder sb = new StringBuilder();
+        for (String b : mBookmarks) {
+            sb.append(b).append('\n');
+        }
+        try {
+            bookmarkPrefs().edit().putString("list", sb.toString()).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 内置快捷：应用数据等常用 root 目录。 */
+    private String[][] builtinBookmarks() {
+        String pkg = getContext().getPackageName();
+        return new String[][]{
+                {"本应用数据", "/data/user/0/" + pkg},
+                {"应用数据", "/data/data"},
+                {"ADB", "/data/adb"},
+                {"临时", "/data/local/tmp"},
+                {"下载", "/sdcard/Download"},
+        };
+    }
+
+    private void rebuildBookmarks() {
+        if (mBookmarkRow == null) {
+            return;
+        }
+        final Context c = getContext();
+        mBookmarkRow.removeAllViews();
+
+        for (final String[] b : builtinBookmarks()) {
+            mBookmarkRow.addView(chip(c, b[0], F_FIELD, F_TEXT, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    navigateTo(b[1]);
+                }
+            }, null));
+        }
+
+        for (final String path : mBookmarks) {
+            String label = path.equals("/") ? "/" : path.substring(path.lastIndexOf('/') + 1);
+            if (label.isEmpty()) {
+                label = path;
+            }
+            mBookmarkRow.addView(chip(c, "★ " + label, 0xFFE8F0FF, F_ACCENT,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            navigateTo(path);
+                        }
+                    },
+                    new View.OnLongClickListener() {
+                        @Override
+                        public boolean onLongClick(View v) {
+                            mBookmarks.remove(path);
+                            saveBookmarks();
+                            rebuildBookmarks();
+                            toast("已删除书签 " + path);
+                            return true;
+                        }
+                    }));
+        }
+
+        // 「+」添加当前目录
+        mBookmarkRow.addView(chip(c, "＋", F_FIELD, F_ACCENT, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!mBookmarks.contains(cwd)) {
+                    mBookmarks.add(cwd);
+                    saveBookmarks();
+                }
+                rebuildBookmarks();
+                toast("已收藏 " + cwd);
+            }
+        }, null));
+    }
+
+    /** 生成一颗书签胶囊。 */
+    private View chip(Context c, String text, int bgColor, int textColor,
+                      View.OnClickListener click, View.OnLongClickListener longClick) {
+        TextView t = UiConfig.text(c, text, 11f, textColor);
+        t.setSingleLine(true);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bgColor);
+        g.setCornerRadius(dpI(13));
+        t.setBackground(g);
+        t.setPadding(dpI(11), dpI(5), dpI(11), dpI(5));
+        t.setClickable(true);
+        t.setOnClickListener(click);
+        if (longClick != null) {
+            t.setOnLongClickListener(longClick);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.rightMargin = dpI(6);
+        t.setLayoutParams(lp);
+        return t;
     }
 
     private void navigateTo(String path) {
