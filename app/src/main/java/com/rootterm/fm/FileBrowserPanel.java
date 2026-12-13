@@ -532,9 +532,12 @@ public class FileBrowserPanel extends LinearLayout {
                             return; // 已经切到别的目录，丢弃旧结果
                         }
                         if (r.entries.isEmpty() && (r.error == null || r.error.isEmpty())) {
+                            r.rawDebug = sLastRaw;
                             AppLog.log("FB", "空结果诊断 dir=" + dir
                                     + " rawLen=" + (r.rawDebug == null ? -1 : r.rawDebug.length())
-                                    + " denied=" + r.denied);
+                                    + " denied=" + r.denied
+                                    + " rawHead=" + (r.rawDebug == null ? "null"
+                                        : r.rawDebug.substring(0, Math.min(80, r.rawDebug.length()))));
                         }
                         apply(r);
                     }
@@ -556,9 +559,7 @@ public class FileBrowserPanel extends LinearLayout {
         if (sTimeStyle == null) {
             // 首次：探测 --time-style 支持情况（toybox 老版本不支持）
             out = safeExec("ls -la --time-style=+%Y-%m-%d_%H:%M " + q + " 2>&1", 20000);
-            if (loaded != null) {
-                loaded.rawDebug = out;
-            }
+            sLastRaw = out;
             if (isUnsupportedOption(out)) {
                 sTimeStyle = Boolean.FALSE;
                 out = safeExec("ls -la " + q + " 2>&1", 20000);
@@ -2901,6 +2902,8 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     /** 一次目录加载结果。 */
+    private static volatile String sLastRaw;
+
     private static final class LoadResult {
         String rawDebug;
         final ArrayList<Entry> entries = new ArrayList<>();
