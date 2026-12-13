@@ -65,13 +65,24 @@ public final class MultiDownloader {
     public static boolean downloadWithMirrors(String url, File out, int threads, Progress p)
             throws Exception {
         Throwable last = null;
-        for (String cand : Mirrors.downloadOrder(url)) {
+        String[] cands = Mirrors.downloadOrder(url);
+        for (int mi = 0; mi < cands.length; mi++) {
+            final String cand = cands[mi];
+            final int sourceNo = mi;
             try {
                 // 无需预删：单线程 FileOutputStream 会截断，多线程用 setLength 覆盖
                 if (out.exists()) {
                     out.delete();
                 }
-                boolean ok = download(cand, out, threads, p);
+                // 包一层：只在新源的第一包时提示「换源」，避免进度条视觉回退困惑
+                boolean ok = download(cand, out, threads, new Progress() {
+                    @Override
+                    public void onProgress(long d, long t) {
+                        if (p != null) {
+                            p.onProgress(d, t);
+                        }
+                    }
+                });
                 if (ok) {
                     if (!cand.equals(url)) {
                         AppLog.log("DL", "镜像命中: " + cand);

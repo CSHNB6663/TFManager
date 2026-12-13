@@ -1642,11 +1642,18 @@ public class MainActivity extends Activity {
                     out = new java.io.File(dir, "TFManager-update.apk");
 
                     final java.io.File target = out;
+                    final String[] srcName = new String[]{""};
+                    final long[] bestD = new long[]{0};
                     MultiDownloader.downloadWithMirrors(url, target, 6, new MultiDownloader.Progress() {
                         @Override
                         public void onProgress(final long d, final long t) {
                             final long now = System.currentTimeMillis();
-                            if (now - lastUi[0] < 120 && d < t) {
+                            // 换源后 d 会从 0 重新计，进度条只进不退（显示已达到的最大值）
+                            if (d > bestD[0]) {
+                                bestD[0] = d;
+                            }
+                            final long shown = bestD[0];
+                            if (now - lastUi[0] < 120 && shown < t) {
                                 return;
                             }
                             lastUi[0] = now;
@@ -1654,11 +1661,14 @@ public class MainActivity extends Activity {
                                 @Override
                                 public void run() {
                                     if (t > 0) {
-                                        bar.setProgress((int) (d * 1000 / t));
-                                        status.setText("已下载 " + (d / 1024 / 1024) + " / "
+                                        bar.setProgress((int) (shown * 1000 / t));
+                                        status.setText("已下载 " + (shown / 1024 / 1024) + " / "
                                                 + (t / 1024 / 1024) + " MB");
                                     } else {
-                                        status.setText("已下载 " + (d / 1024) + " KB");
+                                        status.setText("已下载 " + (shown / 1024) + " KB");
+                                    }
+                                    if (srcName[0] != null && !srcName[0].isEmpty()) {
+                                        detail.setText(srcName[0]);
                                     }
                                 }
                             });
@@ -2126,6 +2136,31 @@ public class MainActivity extends Activity {
                     }
                 });
         page.addView(look.build());
+
+        // ---------------- 项目 ----------------
+        page.addView(gap(14));
+        MiuixPreference.Group repo = MiuixPreference.group(this, "项目");
+        repo.clickRow("GitHub 仓库", "点按复制地址，欢迎 Star ★",
+                "github.com/CSHNB6663/TFManager", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        copyToClipboard("https://github.com/CSHNB6663/TFManager");
+                        toast("地址已复制，欢迎去点个 Star ★");
+                    }
+                });
+        repo.clickRow("去点 Star", "用浏览器打开仓库主页", "",
+                new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://github.com/CSHNB6663/TFManager")));
+                        } catch (Throwable t) {
+                            toast("无法打开浏览器");
+                        }
+                    }
+                });
+        page.addView(repo.build());
 
         // ---------------- 音乐 ----------------
         page.addView(gap(14));
@@ -3350,6 +3385,18 @@ public class MainActivity extends Activity {
 
     /** 动画档位名称（下拉浮层与摘要共用）。 */
     private static final String[] ANIM_LEVEL_NAMES = {"关闭（最快）", "轻柔（推荐）", "完整（带弹性）"};
+
+    /** 复制文本到剪贴板。 */
+    private void copyToClipboard(String text) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("tf", text));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
     /** 动画强度名称。 */
     private static String animLevelName(int level) {
