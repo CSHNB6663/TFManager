@@ -1035,7 +1035,7 @@ public class FileBrowserPanel extends LinearLayout {
             return ICON_DIR;
         }
         String n = e.name == null ? "" : e.name.toLowerCase(Locale.US);
-        if (n.endsWith(".apk") || n.endsWith(".apks") || n.endsWith(".xapk")) {
+        if (isApkLike(n) || n.endsWith(".apks") || n.endsWith(".xapk")) {
             return ICON_APK;
         }
         if (hasExt(n, IMAGE_EXT)) {
@@ -1331,7 +1331,7 @@ public class FileBrowserPanel extends LinearLayout {
             return;
         }
         String lower = e.name.toLowerCase(Locale.US);
-        if (lower.endsWith(".apk")) {
+        if (isApkLike(lower)) {
             apkMenu(e);
             return;
         }
@@ -1362,17 +1362,193 @@ public class FileBrowserPanel extends LinearLayout {
         });
     }
 
+    /**
+     * 是否是安装包文件名：支持 .apk 以及浏览器另存的 .apk.1 / .apk.2 这类。
+     * 这些后缀在系统里不认，直接点装不上，需要先改回 .apk。
+     */
+    static boolean isApkLike(String lowerName) {
+        if (lowerName == null) {
+            return false;
+        }
+        if (lowerName.endsWith(".apk")) {
+            return true;
+        }
+        // xxx.apk.1 / xxx.apk.2 …
+        int i = lowerName.lastIndexOf(".apk.");
+        if (i > 0) {
+            String tail = lowerName.substring(i + 5);
+            if (!tail.isEmpty()) {
+                for (int k = 0; k < tail.length(); k++) {
+                    if (!Character.isDigit(tail.charAt(k))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 安装包体检：判断文件到底是 APK、还是网页/残缺文件，并给出结论。
+     * 浏览器下载失败时常常把错误页存成 xxx.apk.1，改后缀也装不上。
+     */
+    private void inspectApk(final Entry e) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final StringBuilder sb = new StringBuilder();
+                try {
+                    long size = new java.io.File(e.path).length();
+                    byte[] head = new byte[8];
+                    java.io.FileInputStream in = new java.io.FileInputStream(e.path);
+                    int got;
+                    try {
+                        got = in.read(head);
+                    } finally {
+                        try {
+                            in.close();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    boolean zip = got >= 4 && head[0] == 'P' && head[1] == 'K'
+                            && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
+                    boolean html = got >= 1 && (head[0] == '<'
+                            || (head[0] == 0xEF && got > 2 && head[1] == 0xBB && head[2] == 0xBF));
+                    sb.append("文件：").append(e.name).append('\n')
+                            .append("大小：").append(String.format(Locale.US, "%.2f MB", size / 1048576f))
+                            .append('\n');
+                    if (html) {
+                        sb.append("\n结论：这不是安装包，是一个网页。\n")
+                                .append("通常说明下载被拦截或链接已失效，请重新下载。");
+                    } else if (!zip) {
+                        sb.append("\n结论：文件头不是 ZIP（PK），不是有效 APK。\n")
+                                .append("可能是下载中断留下的残缺文件，请重新下载。");
+                    } else {
+                        android.content.pm.PackageInfo pi = getContext().getPackageManager()
+                                .getPackageArchiveInfo(e.path, 0);
+                        if (pi == null) {
+                            sb.append("\n结论：是 ZIP 但解析不出安装包信息，\n")
+                                    .append("可能下载不完整或不是 APK。");
+                        } else {
+                            sb.append("\n结论：有效安装包\n")
+                                    .append("包名：").append(pi.packageName).append('\n')
+                                    .append("版本：").append(pi.versionName)
+                                    .append(" (").append(pi.versionCode).append(")\n");
+                            if (!isApkLike(e.name.toLowerCase(Locale.US))
+                                    || !e.name.toLowerCase(Locale.US).endsWith(".apk")) {
+                                sb.append("\n注意：文件名后缀不是 .apk，安装器会拒绝。\n")
+                                        .append("请用下方「复制为 .apk 并安装」。");
+                            }
+                        }
+                    }
+                } catch (Throwable t) {
+                    sb.append("检测失败：").append(t.getMessage());
+                }
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        AlertDialog.Builder b = lightBuilder();
+                        b.setTitle("安装包体检");
+                        b.setMessage(sb.toString());
+                        b.setPositiveButton("关闭", null);
+                        b.show();
+                    }
+                });
+            }
+        }, "apk-inspect").start();
+    }
+
+    /** 把 xxx.apk.1 这类复制成 xxx.apk 再交给安装器。 */
+    private void installAsApk(final Entry e) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final StringBuilder msg = new StringBuilder();
+                try {
+                    String name = e.name;
+                    String base = name.endsWith(".apk") ? name : name.replaceAll("\\.apk\\.\\d+$", ".apk");
+                    if (!base.endsWith(".apk")) {
+                        base = base + ".apk";
+                    }
+                    // 必须放到 ApkProvider 对外暴露的 update 目录，否则安装器读不到
+                    java.io.File dir = new java.io.File(getContext().getFilesDir(),
+                            ApkProvider.DIR);
+                    dir.mkdirs();
+                    java.io.File dst = new java.io.File(dir, base);
+                    java.io.FileInputStream in = new java.io.FileInputStream(e.path);
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
+                    try {
+                        byte[] buf = new byte[65536];
+                        int r;
+                        while ((r = in.read(buf)) > 0) {
+                            out.write(buf, 0, r);
+                        }
+                    } finally {
+                        try {
+                            in.close();
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            out.close();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    msg.append("已复制为：").append(base).append('\n')
+                            .append("大小：").append(String.format(Locale.US, "%.2f MB",
+                                    dst.length() / 1048576f));
+                    final java.io.File target = dst;
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            installFile(target, msg.toString());
+                        }
+                    });
+                } catch (Throwable t) {
+                    final String err = t.getMessage();
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            toast("复制失败：" + err);
+                        }
+                    });
+                }
+            }
+        }, "apk-copy").start();
+    }
+
+    /** 用系统安装器打开已就绪的 APK 文件（无需 root）。 */
+    private void installFile(final java.io.File apk, String note) {
+        try {
+            android.net.Uri uri = ApkProvider.uriFor(apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().grantUriPermission(getContext().getPackageName(), uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContext().startActivity(i);
+            toast("已调起安装器" + (note == null || note.isEmpty() ? "" : "：" + note));
+        } catch (Throwable t) {
+            toast("调起安装器失败：" + t.getMessage() + "\n可尝试「以 root 安装」");
+        }
+    }
+
     private void apkMenu(final Entry e) {
-        String[] items = {"查看属性", "复制路径", "以 root 安装"};
+        String[] items = {"安装包体检", "复制为 .apk 并安装", "以 root 安装", "查看属性", "复制路径"};
         menu(e.name, items, new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int which) {
                 if (which == 0) {
-                    showProps(e);
+                    inspectApk(e);
                 } else if (which == 1) {
-                    copyPath(e.path);
+                    installAsApk(e);
                 } else if (which == 2) {
                     installApk(e);
+                } else if (which == 3) {
+                    showProps(e);
+                } else if (which == 4) {
+                    copyPath(e.path);
                 }
             }
         });

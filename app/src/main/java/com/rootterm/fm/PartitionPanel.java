@@ -664,8 +664,19 @@ public class PartitionPanel extends LinearLayout {
                     + " && dd if=" + Shell.quote(p.path) + " of=" + Shell.quote(file)
                     + " bs=4M 2>&1; echo \"[dd-exit:$?]\"";
         } else {
+            // 刷写前先确认镜像不超过分区容量，避免 dd 写越界或截断
+            long imgSize = parseLongSafe(Shell.execSync(
+                    "stat -c %s " + Shell.quote(file) + " 2>/dev/null", 8000));
+            if (imgSize > 0 && p.size > 0 && imgSize > p.size) {
+                status.setText("镜像 " + human(imgSize) + " 大于分区 " + human(p.size)
+                        + "，已中止");
+                status.setTextColor(MiuixTheme.error());
+                return;
+            }
+            // bs=4M + conv=fsync：写完落盘再返回，避免拔线/重启丢数据
             cmd = "dd if=" + Shell.quote(file) + " of=" + Shell.quote(p.path)
-                    + " bs=4M 2>&1; echo \"[dd-exit:$?]\"; sync";
+                    + " bs=4M conv=fsync 2>&1; echo \"[dd-exit:$?]\"; sync";
+            log.setText("$ " + cmd);
         }
 
         Shell.exec(cmd, new Shell.Callback() {
@@ -692,8 +703,11 @@ public class PartitionPanel extends LinearLayout {
                             if ("0".equals(code)) {
                                 status.setText(isBackup
                                         ? "提取完成：" + file
-                                        : "刷写完成，请重启设备");
+                                        : "刷写完成，正在校验…");
                                 status.setTextColor(MiuixTheme.success());
+                                if (!isBackup) {
+                                    verifyWrite(p, file, status, log);
+                                }
                             } else {
                                 status.setText("失败（dd 退出码 " + code + "）");
                                 status.setTextColor(MiuixTheme.error());
@@ -870,6 +884,66 @@ public class PartitionPanel extends LinearLayout {
             return 0;
         }
     }
+
+    /**
+     * 写后校验：把分区前 N 字节读回来和镜像做 sha256 对比。
+     *
+     * <p>{@code dd} 只保证「写命令执行成功」，不保证内容落地一致；
+     * 这里用同样长度的读回比对，能发现写入截断或坏块。</p>
+     */
+    private void verifyWrite(final Part p, final String imgFile,
+                             final TextView status, final TextView log) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    long size = parseLongSafe(Shell.execSync(
+                            "stat -c %s " + Shell.quote(imgFile) + " 2>/dev/null", 8000));
+                    if (size <= 0) {
+                        postStatus(status, "刷写完成（镜像大小未知，未校验）", MiuixTheme.success());
+                        return;
+                    }
+                    long blocks = (size + 4L * 1024 * 1024 - 1) / (4L * 1024 * 1024);
+                    String a = Shell.execSync(
+                            "sha256sum " + Shell.quote(imgFile) + " 2>/dev/null | cut -d' ' -f1", 120000);
+                    String b = Shell.execSync(
+                            "dd if=" + Shell.quote(p.path) + " bs=4M count=" + blocks
+                                    + " 2>/dev/null | head -c " + size
+                                    + " | sha256sum | cut -d' ' -f1", 300000);
+                    String ha = a == null ? "" : a.trim();
+                    String hb = b == null ? "" : b.trim();
+                    if (ha.isEmpty() || hb.isEmpty()) {
+                        postStatus(status, "刷写完成（校验不可用）", MiuixTheme.success());
+                    } else if (ha.equalsIgnoreCase(hb)) {
+                        postStatus(status, "刷写完成，校验通过，请重启设备", MiuixTheme.success());
+                    } else {
+                        postStatus(status, "刷写完成但校验不一致！建议重新刷写", MiuixTheme.error());
+                        log.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                log.setText("镜像 sha256 与分区回读不一致");
+                            }
+                        });
+                    }
+                } catch (Throwable t) {
+                    postStatus(status, "刷写完成（校验异常：" + t.getMessage() + "）",
+                            MiuixTheme.success());
+                }
+            }
+        }, "dd-verify").start();
+    }
+
+    private void postStatus(final TextView v, final String text, final int color) {
+        v.post(new Runnable() {
+            @Override
+            public void run() {
+                v.setText(text);
+                v.setTextColor(color);
+            }
+        });
+    }
+
+    /** 文本里的解析结果（已完成，放在文件末尾附近即可）。 */
 
     private String lastBackupFor(String name) {
         String out = Shell.execSync("ls -t " + Shell.quote(OUT_BACKUP) + "/" + name
