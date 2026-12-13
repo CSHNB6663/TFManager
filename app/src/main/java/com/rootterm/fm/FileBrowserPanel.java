@@ -2807,12 +2807,213 @@ public class FileBrowserPanel extends LinearLayout {
         };
     }
 
+    /**
+     * 「应用数据」直达列表：枚举设备上实际存在数据的 (user, 包名) 组合。
+     *
+     * <p>root 下扫描 {@code /data/user/<n>/} 的每个用户目录（0、10、999…），
+     * 列出其中所有包目录 —— 一次扫描、缓存到内存，书签条展开时即用。
+     * 缓存 60 秒，避免每次点击都扫。</p>
+     */
+    private volatile java.util.ArrayList<String[]> mAppDataDirs;
+    private volatile long mAppDataScanAt = 0L;
+
+    private List<String[]> appDataDirs() {
+        long now = System.currentTimeMillis();
+        if (mAppDataDirs != null && now - mAppDataScanAt < 60000L) {
+            return mAppDataDirs;
+        }
+        java.util.ArrayList<String[]> out = new java.util.ArrayList<String[]>();
+        // 1) 枚举用户：/data/user 下有目录的
+        String usersOut = Shell.execSync("ls /data/user 2>/dev/null", 8000);
+        if (usersOut != null && !usersOut.trim().isEmpty()) {
+            for (String uRaw : usersOut.split("\\s+")) {
+                final String u = uRaw.trim();
+                if (u.isEmpty()) {
+                    continue;
+                }
+                // 2) 枚举该 user 下的包目录
+                String pkgs = Shell.execSync("ls /data/user/" + u + " 2>/dev/null", 8000);
+                if (pkgs == null) {
+                    continue;
+                }
+                int count = 0;
+                for (String pRaw : pkgs.split("\\s+")) {
+                    String pkg = pRaw.trim();
+                    if (pkg.isEmpty() || pkg.equals("lost+found")) {
+                        continue;
+                    }
+                    count++;
+                    if (count > 120) {
+                        break;   // 防极端设备卡顿
+                    }
+                    out.add(new String[]{pkg + " · u" + u, "/data/user/" + u + "/" + pkg});
+                }
+            }
+        }
+        mAppDataDirs = out;
+        mAppDataScanAt = now;
+        return out;
+    }
+
+    /** 应用数据选择器：弹出搜索框 + 列表，选完直达该目录。 */
+    private void showAppDataPicker() {
+        final Context c = getContext();
+        toast("正在扫描应用数据目录…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<String[]> dirs = appDataDirs();
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (dirs.isEmpty()) {
+                            toast("未扫到任何应用数据（需要 root）");
+                            return;
+                        }
+                        final android.app.Dialog d = new android.app.Dialog(c);
+                        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+                        LinearLayout col = new LinearLayout(c);
+                        col.setOrientation(LinearLayout.VERTICAL);
+                        GradientDrawable bg = new GradientDrawable();
+                        bg.setColor(0xFFFFFFFF);
+                        bg.setCornerRadius(menuDp(24));
+                        col.setBackground(bg);
+                        col.setPadding(menuDp(24), menuDp(20), menuDp(24), menuDp(16));
+                        col.setClipToOutline(true);
+
+                        TextView t = UiConfig.text(c, "应用数据（" + dirs.size() + "）",
+                                17f, 0xFF111111);
+                        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                        col.addView(t);
+
+                        final android.widget.EditText et = new android.widget.EditText(c);
+                        et.setSingleLine(true);
+                        et.setHint("搜索包名…");
+                        et.setTextColor(F_TEXT);
+                        et.setHintTextColor(F_DIM);
+                        et.setBackgroundResource(0);
+                        GradientDrawable fbg = new GradientDrawable();
+                        fbg.setColor(F_FIELD);
+                        fbg.setCornerRadius(menuDp(10));
+                        et.setBackground(fbg);
+                        et.setPadding(menuDp(10), menuDp(8), menuDp(10), menuDp(8));
+                        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, WRAP);
+                        elp.topMargin = menuDp(10);
+                        col.addView(et, elp);
+
+                        ScrollView sv = new ScrollView(c);
+                        final LinearLayout list = new LinearLayout(c);
+                        list.setOrientation(LinearLayout.VERTICAL);
+                        sv.addView(list, new ScrollView.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, WRAP));
+                        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, menuDp(380));
+                        slp.topMargin = menuDp(8);
+                        col.addView(sv, slp);
+
+                        final Runnable[] rebuildRef = new Runnable[1];
+                        rebuildRef[0] = new Runnable() {
+                            @Override
+                            public void run() {
+                            list.removeAllViews();
+                            String kw = et.getText() == null ? ""
+                                    : et.getText().toString().toLowerCase(Locale.US).trim();
+                            int added = 0;
+                            for (final String[] e : dirs) {
+                                if (!kw.isEmpty() && !e[0].toLowerCase(Locale.US).contains(kw)) {
+                                    continue;
+                                }
+                                TextView row = UiConfig.text(c, e[0], 13.5f, 0xFF222222);
+                                row.setPadding(0, menuDp(12), 0, menuDp(12));
+                                row.setClickable(true);
+                                row.setOnClickListener(new View.OnClickListener() {
+                                    @Override
+                                    public void onClick(View v) {
+                                        d.dismiss();
+                                        navigateTo(e[1]);
+                                    }
+                                });
+                                list.addView(row);
+                                View line = new View(c);
+                                line.setBackgroundColor(0x0F000000);
+                                list.addView(line, new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1)));
+                                added++;
+                                if (added >= 200) {
+                                    break;
+                                }
+                            }
+                            if (added == 0) {
+                                list.addView(UiConfig.text(c, "无匹配", 13f, F_DIM));
+                            }
+                            }
+                        };
+                        rebuildRef[0].run();
+                        et.addTextChangedListener(new android.text.TextWatcher() {
+                            @Override
+                            public void beforeTextChanged(CharSequence s2, int a, int b2, int c2) {
+                            }
+
+                            @Override
+                            public void onTextChanged(CharSequence s2, int a, int b2, int c2) {
+                            }
+
+                            @Override
+                            public void afterTextChanged(android.text.Editable s2) {
+                                rebuildRef[0].run();
+                            }
+                        });
+
+                        TextView close = UiConfig.text(c, "关闭", 15.5f, F_ACCENT);
+                        close.setGravity(Gravity.END);
+                        close.setPadding(0, menuDp(12), 0, 0);
+                        close.setClickable(true);
+                        close.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                d.dismiss();
+                            }
+                        });
+                        col.addView(close);
+
+                        d.setContentView(col);
+                        d.setCanceledOnTouchOutside(true);
+                        d.setCancelable(true);
+                        android.view.Window w = d.getWindow();
+                        if (w != null) {
+                            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                                    android.graphics.Color.TRANSPARENT));
+                            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.9f);
+                            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+                            lp.dimAmount = 0.30f;
+                            w.setAttributes(lp);
+                        }
+                        com.rootterm.fm.Motion.dialogEnter(col);
+                        d.show();
+                    }
+                });
+            }
+        }, "appdata-scan").start();
+    }
+
     private void rebuildBookmarks() {
         if (mBookmarkRow == null) {
             return;
         }
         final Context c = getContext();
         mBookmarkRow.removeAllViews();
+
+        // 「应用数据」聚合入口：弹选择器（MT 管理器的应用数据 1/2 强化版）
+        mBookmarkRow.addView(chip(c, "应用数据 ▾", 0xFFE8F0FF, F_ACCENT,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        showAppDataPicker();
+                    }
+                }, null));
 
         for (final String[] b : builtinBookmarks()) {
             mBookmarkRow.addView(chip(c, b[0], F_FIELD, F_TEXT, new View.OnClickListener() {
