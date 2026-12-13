@@ -80,35 +80,37 @@ public final class AppDataPicker {
                     PackageManager pm = app.getPackageManager();
                     List<ApplicationInfo> apps = pm.getInstalledApplications(0);
 
-                    // ---- 一次性预取：user 列表 + 每个 user 的包名集合 ----
-                    List<String> users = new ArrayList<String>();
-                    String usersOut = Shell.execSync("ls /data/user 2>/dev/null", 10000);
-                    if (usersOut != null && !usersOut.trim().isEmpty()) {
-                        for (String u : usersOut.trim().split("\\s+")) {
-                            if (!u.isEmpty()) {
-                                users.add(u);
-                            }
-                        }
-                    }
-                    if (users.isEmpty()) {
-                        users.add("0");   // 兜底：主用户
-                    }
-
-                    // user → 该 user 下已存在的包目录集合
+                    // ---- 一次性预取：合并成单次 shell 调用（每次 su 启动要 1~3 秒，
+                    // 逐 user 调用是「读取慢」的根源）----
+                    // 命令：对每个 user 目录输出一行标记 + ls 结果
                     List<String> usersFinal = new ArrayList<String>();
                     List<java.util.HashSet<String>> pkgSets = new ArrayList<java.util.HashSet<String>>();
-                    for (String u : users) {
-                        String pkgs = Shell.execSync("ls /data/user/" + u + " 2>/dev/null", 10000);
-                        java.util.HashSet<String> set = new java.util.HashSet<String>();
-                        if (pkgs != null) {
-                            for (String p : pkgs.trim().split("\\s+")) {
-                                if (!p.isEmpty() && !"lost+found".equals(p)) {
-                                    set.add(p);
-                                }
+
+                    String script = "for d in /data/user/*; do echo \"__U:$d\"; ls \"$d\" 2>/dev/null; done";
+                    String combined = Shell.execSync(script, 15000);
+                    if (combined != null && !combined.trim().isEmpty()) {
+                        String curUser = null;
+                        java.util.HashSet<String> cur = null;
+                        for (String line : combined.split("\n")) {
+                            String t = line == null ? "" : line.trim();
+                            if (t.startsWith("__U:")) {
+                                String full = t.substring(4).trim();
+                                String u = full.substring(full.lastIndexOf('/') + 1);
+                                curUser = u;
+                                cur = new java.util.HashSet<String>();
+                                usersFinal.add(u);
+                                pkgSets.add(cur);
+                                continue;
+                            }
+                            if (cur != null && !t.isEmpty() && !"lost+found".equals(t)) {
+                                cur.add(t);
                             }
                         }
-                        usersFinal.add(u);
-                        pkgSets.add(set);
+                    }
+                    if (usersFinal.isEmpty()) {
+                        // 兜底：主用户（PackageManager dataDir 本身就是权威）
+                        usersFinal.add("0");
+                        pkgSets.add(new java.util.HashSet<String>());
                     }
 
                     // ---- 应用 × user 生成条目 ----
