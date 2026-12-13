@@ -3088,6 +3088,7 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     public void navigateTo(String path) {
+        AppLog.log("FB", "navigateTo " + path + " root=" + Shell.isRoot());
         final String norm = normalize(path);
         if (norm == null) {
             toast("路径无效");
