@@ -1583,16 +1583,10 @@ public class MainActivity extends Activity {
             "https://api.github.com/repos/CSHNB6663/TFManager/releases/latest";
 
     private String updateFeed() {
-        // 云端配置优先（可在仓库 config.json 里随时切换更新源）
-        String remote = RemoteConfig.updateFeed();
-        if (remote != null && !remote.trim().isEmpty()) {
-            return remote.trim();
-        }
-        String f = uiPrefs().getString("update_feed", "");
-        if (f == null || f.trim().isEmpty()) {
-            return DEFAULT_UPDATE_FEED;
-        }
-        return f.trim();
+        // 更新源固定为官方 GitHub Releases，不接受云端/本地覆盖：
+        // 云端 config.json 一旦被篡改，更新链路就是唯一的攻击面。
+        // （RemoteConfig.updateFeed 仍会下发，但此处不再采用。）
+        return DEFAULT_UPDATE_FEED;
     }
 
     /** 是不是「网页型」更新源（网盘分享页），这种只打开浏览器。 */
@@ -2086,28 +2080,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void promptUpdateFeed() {
-        final android.widget.EditText et = new android.widget.EditText(this);
-        et.setText(updateFeed());
-        et.setSingleLine(true);
-        et.setHint("https://api.github.com/repos/你/仓库/releases/latest 或 JSON 清单地址");
-        MiuixWindow.builder(this)
-                .title("更新源地址")
-                .message("支持 GitHub Releases API 或自定义 JSON 清单")
-                .content(et)
-                .scrollable(false)
-                .positive("保存", new MiuixWindow.OnAction() {
-                    @Override
-                    public void onClick(android.app.Dialog d) {
-                        uiPrefs().edit().putString("update_feed",
-                                et.getText().toString().trim()).apply();
-                        toast("已保存更新源");
-                    }
-                })
-                .negative("取消", null)
-                .show();
-    }
-
+    
     /** 首页右上角的长条按钮：番茄小说下载。 */
     private View buildNovelStrip() {
         return buildStrip("番茄小说", "ic_file_ebook", 0xFFEAF1FF, 0xFFDCE8FF,
@@ -2524,16 +2497,6 @@ public class MainActivity extends Activity {
     }
 
     /** 更新源显示文案。 */
-    private String feedLabel() {
-        String feed = updateFeed();
-        if (isWebPageFeed(feed)) {
-            return "网盘页面";
-        }
-        if (feed.contains("api.github.com")) {
-            return "GitHub";
-        }
-        return "已设置";
-    }
 
     /** 「更新」分组（miuix-preference）。 */
     private View buildUpdateCard() {
@@ -2555,13 +2518,7 @@ public class MainActivity extends Activity {
                     }
                 });
 
-        g.clickRow("更新源地址", "GitHub Releases / 自定义 JSON", feedLabel(),
-                new MiuixPreference.OnClick() {
-                    @Override
-                    public void onClick(View v) {
-                        promptUpdateFeed();
-                    }
-                });
+        g.infoRow("更新源", "GitHub Releases（官方固定）");
         return g.build();
     }
 
