@@ -2455,6 +2455,25 @@ public class MainActivity extends Activity {
                     }
                 });
         logGroup.iconClickRow(resId("ic_file_archive"), MiuixTheme.onSurfaceVariant(),
+                "保存日志文件", "导出到 下载目录（含崩溃记录）", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                final String path = AppLog.exportTo(MainActivity.this);
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        toast(path == null ? "导出失败"
+                                                : "已保存：" + path);
+                                    }
+                                });
+                            }
+                        }, "log-export").start();
+                    }
+                });
+        logGroup.iconClickRow(resId("ic_file_archive"), MiuixTheme.onSurfaceVariant(),
                 "清除日志", "删除 app.log 与崩溃文件", "", new MiuixPreference.OnClick() {
                     @Override
                     public void onClick(View v) {

@@ -235,6 +235,87 @@ public final class AppLog {
     }
 
     /** 崩溃文件列表（最新在前）。 */
+    /**
+     * 导出全部日志（app.log + 崩溃文件）到下载目录。
+     *
+     * @return 导出文件绝对路径；失败返回 null
+     */
+    public static String exportTo(Context ctx) {
+        try {
+            File src = dir(ctx);
+            if (src == null) {
+                return null;
+            }
+            File outDir = new File("/sdcard/Download");
+            if (!outDir.exists() && !outDir.mkdirs()) {
+                return null;
+            }
+            String ts = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",
+                    java.util.Locale.US).format(new java.util.Date());
+            File out = new File(outDir, "TF管理终端-日志-" + ts + ".log");
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("TF管理终端 日志导出\n")
+              .append("时间: ").append(ts).append("\n")
+              .append("版本: ").append(com.rootterm.fm.AppVersion.NAME)
+              .append(" (").append(com.rootterm.fm.AppVersion.CODE).append(")\n")
+              .append("\n===== app.log =====\n");
+            File f = new File(src, "app.log");
+            if (f.isFile()) {
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                try {
+                    byte[] buf = new byte[8192];
+                    int r;
+                    while ((r = in.read(buf)) > 0) {
+                        sb.append(new String(buf, 0, r, "UTF-8"));
+                    }
+                } finally {
+                    try {
+                        in.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } else {
+                sb.append("(无 app.log)\n");
+            }
+            // 崩溃文件
+            File[] fs = src.listFiles();
+            if (fs != null) {
+                for (File cf : fs) {
+                    if (cf.getName().startsWith("crash-")) {
+                        sb.append("\n===== ").append(cf.getName()).append(" =====\n");
+                        java.io.FileInputStream in = new java.io.FileInputStream(cf);
+                        try {
+                            byte[] buf = new byte[8192];
+                            int r;
+                            while ((r = in.read(buf)) > 0) {
+                                sb.append(new String(buf, 0, r, "UTF-8"));
+                            }
+                        } finally {
+                            try {
+                                in.close();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                }
+            }
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
+            try {
+                fo.write(sb.toString().getBytes("UTF-8"));
+            } finally {
+                try {
+                    fo.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            return out.getAbsolutePath();
+        } catch (Throwable t) {
+            AppLog.log("LOG", "导出失败", t);
+            return null;
+        }
+    }
+
     public static String crashSummary() {
         if (sDir == null) {
             return "";
