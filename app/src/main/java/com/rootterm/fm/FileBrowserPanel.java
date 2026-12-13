@@ -79,7 +79,7 @@ public class FileBrowserPanel extends LinearLayout {
     private static final int F_RADIUS_ICON = 12;
 
     /** 浅色 Material 对话框主题。 */
-    private static final int LIGHT_DIALOG = android.R.style.Theme_Material_Light_Dialog_Alert;
+    private static final int LIGHT_DIALOG = android.R.style.Theme_DeviceDefault_Light_Dialog;
 
     // ------------------------------------------------------------ 常量
 
@@ -2993,26 +2993,72 @@ public class FileBrowserPanel extends LinearLayout {
         }
     }
 
+    /** 文本内容卡片弹窗（属性 / 安装结果 / 日志等），与菜单同风格。 */
     private void showTextDialog(String title, String body) {
         if (act == null) {
             return;
         }
-        TextView tv = UiConfig.mono(act, body == null ? "" : body, 11.5f, F_TEXT);
+        final android.app.Dialog d = new android.app.Dialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        Context c = act;
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(menuDp(24));
+        col.setBackground(bg);
+        col.setPadding(menuDp(24), menuDp(20), menuDp(24), menuDp(12));
+        col.setClipToOutline(true);
+
+        TextView t = UiConfig.text(c, title == null ? "" : title, 17f, 0xFF111111);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        col.addView(t);
+
+        View line = new View(c);
+        line.setBackgroundColor(0x14000000);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1));
+        llp.topMargin = menuDp(12);
+        col.addView(line, llp);
+
+        TextView tv = UiConfig.mono(c, body == null ? "" : body, 12f, 0xFF333333);
         tv.setTextIsSelectable(true);
-        int p = UiConfig.dp(act, 12);
-        tv.setPadding(p, UiConfig.dp(act, 6), p, UiConfig.dp(act, 6));
-        ScrollView sv = new ScrollView(act);
-        sv.setBackgroundColor(F_BG);
+        ScrollView sv = new ScrollView(c);
         sv.addView(tv, new ScrollView.LayoutParams(MATCH, WRAP));
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(F_BG);
-        box.addView(sv, new LinearLayout.LayoutParams(MATCH, dpI(320)));
-        AlertDialog.Builder b = lightBuilder();
-        b.setTitle(title);
-        b.setView(box);
-        b.setPositiveButton("关闭", null);
-        showAlert(b);
+        ScrollView.LayoutParams svlp = new ScrollView.LayoutParams(MATCH, menuDp(340));
+        col.addView(sv, svlp);
+
+        TextView close = UiConfig.text(c, "关闭", 15.5f, F_ACCENT);
+        close.setGravity(Gravity.END);
+        close.setPadding(0, menuDp(12), 0, 0);
+        close.setClickable(true);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        col.addView(close);
+
+        d.setContentView(col);
+        d.setCanceledOnTouchOutside(true);
+        d.setCancelable(true);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.86f);
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.30f;
+            w.setAttributes(lp);
+        }
+        com.rootterm.fm.Motion.dialogEnter(col);
+        d.show();
     }
 
     private void promptInput(String title, String def, String hint, final InputCallback cb) {
