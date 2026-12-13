@@ -44,14 +44,16 @@ public final class AppDataPicker {
         public final String pkg;        // 包名
         public final String path;       // 完整数据目录
         public final int user;          // android user id
+        public final boolean system;    // 是否系统应用
 
         Item(android.graphics.drawable.Drawable icon, String label, String pkg,
-             String path, int user) {
+             String path, int user, boolean system) {
             this.icon = icon;
             this.label = label;
             this.pkg = pkg;
             this.path = path;
             this.user = user;
+            this.system = system;
         }
     }
 
@@ -124,17 +126,25 @@ public final class AppDataPicker {
                             icon = pm.getApplicationIcon("android");
                         }
 
+                        boolean isSys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
                         for (int i = 0; i < usersFinal.size(); i++) {
                             String u = usersFinal.get(i);
                             java.util.HashSet<String> set = pkgSets.get(i);
-                            // user 0 扫描失败（空集合）时兜底信任 PackageManager 的 dataDir
-                            boolean trust = set.isEmpty() && "0".equals(u);
-                            if (trust || set.contains(ai.packageName)) {
-                                String path = trust
-                                        ? (ai.dataDir == null ? "/data/user/0/" + ai.packageName : ai.dataDir)
-                                        : "/data/user/" + u + "/" + ai.packageName;
-                                items.add(new Item(icon, label, ai.packageName, path,
-                                        Integer.parseInt(u)));
+                            // user 0：PackageManager 是权威来源，全部列出
+                            //（/data/user/0 的 ls 扫描在受限 shell 下只见少数目录，
+                            //  用它过滤会把 100+ 应用错杀成 3 个）
+                            if ("0".equals(u)) {
+                                String path = ai.dataDir == null
+                                        ? "/data/user/0/" + ai.packageName
+                                        : ai.dataDir;
+                                items.add(new Item(icon, label, ai.packageName, path, 0, isSys));
+                                continue;
+                            }
+                            // 其它 user：只有扫描确认存在的才列
+                            if (set.contains(ai.packageName)) {
+                                items.add(new Item(icon, label, ai.packageName,
+                                        "/data/user/" + u + "/" + ai.packageName,
+                                        Integer.parseInt(u), isSys));
                             }
                         }
                     }
@@ -183,9 +193,19 @@ public final class AppDataPicker {
                 col.setPadding(dp(c, 24), dp(c, 20), dp(c, 24), dp(c, 16));
                 col.setClipToOutline(true);
 
-                TextView t = UiConfig.text(c, "应用数据（" + all.size() + "）", 17f, 0xFF111111);
+                LinearLayout head = new LinearLayout(c);
+                head.setOrientation(LinearLayout.HORIZONTAL);
+                head.setGravity(Gravity.CENTER_VERTICAL);
+                TextView t = UiConfig.text(c, "应用数据", 17f, 0xFF111111);
                 t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                col.addView(t);
+                head.addView(t, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                final TextView sysToggle = UiConfig.text(c, "显示系统应用", 12.5f, 0xFF3482FF);
+                sysToggle.setClickable(true);
+                head.addView(sysToggle);
+                col.addView(head);
+
+                final boolean[] showSystem = {false};
 
                 final EditText et = new EditText(c);
                 et.setSingleLine(true);
@@ -222,12 +242,17 @@ public final class AppDataPicker {
                         String kw = et.getText() == null ? ""
                                 : et.getText().toString().toLowerCase(Locale.US).trim();
                         int shown = 0;
+                        int matched = 0;
                         for (final Item e : all) {
+                            if (!showSystem[0] && e.system) {
+                                continue;
+                            }
                             if (!kw.isEmpty()
                                     && !e.label.toLowerCase(Locale.US).contains(kw)
                                     && !e.pkg.toLowerCase(Locale.US).contains(kw)) {
                                 continue;
                             }
+                            matched++;
                             list.addView(row(c, d, e, panel));
                             View sep = new View(c);
                             sep.setBackgroundColor(0x0F000000);
@@ -238,8 +263,11 @@ public final class AppDataPicker {
                                 break;
                             }
                         }
+                        t.setText("应用数据（" + matched + "）");
                         if (shown == 0) {
-                            list.addView(UiConfig.text(c, "无匹配", 13f, 0xFFAAAAAA));
+                            list.addView(UiConfig.text(c,
+                                    showSystem[0] ? "无匹配" : "无匹配（系统应用已隐藏，点右上角显示）",
+                                    13f, 0xFFAAAAAA));
                         }
                     }
                 };
@@ -255,6 +283,15 @@ public final class AppDataPicker {
 
                     @Override
                     public void afterTextChanged(Editable s) {
+                        rebuildRef[0].run();
+                    }
+                });
+
+                sysToggle.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        showSystem[0] = !showSystem[0];
+                        sysToggle.setText(showSystem[0] ? "隐藏系统应用" : "显示系统应用");
                         rebuildRef[0].run();
                     }
                 });
