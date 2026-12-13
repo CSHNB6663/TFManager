@@ -732,19 +732,13 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            // 定位优先：把文件管理切到文件所在目录并选中它，
-            // 是否安装由用户在列表里点「安装」决定
-            String parent = null;
+            // content://（QQ/微信等）的 URI 只在授权瞬间可读，之后源文件
+            // 可能被清理；先把文件转存到 Download/QQ接收/，再定位到转存位置。
+            // file:// 则直接定位原目录。
             if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
                 java.io.File f = new java.io.File(uri.getPath());
-                parent = f.getParent();
-                if (name == null || name.isEmpty()) {
-                    name = f.getName();
-                }
-            }
-            if (parent != null && name != null && !name.isEmpty()) {
-                final String dir = parent;
-                final String fn = name;
+                final String dir = f.getParent();
+                final String fn = f.getName();
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
@@ -759,9 +753,87 @@ public class MainActivity extends Activity {
                         }
                     }
                 });
-            } else {
-                toastLong("无法获取文件位置");
+                return;
             }
+            // content:// 路径：转存后定位
+            final android.net.Uri fUri = uri;
+            final String fname0 = name == null || name.isEmpty() ? "external_" + System.currentTimeMillis() : name;
+            toastLong("正在转存 " + fname0 + " …");
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        java.io.File dir = new java.io.File("/sdcard/Download/QQ接收");
+                        if (!dir.exists() && !dir.mkdirs()) {
+                            throw new Exception("无法创建转存目录");
+                        }
+                        String safe = fname0.replaceAll("[\\\\/:*?\"<>|]", "_");
+                        java.io.File dst = new java.io.File(dir, safe);
+                        // 重名加序号，不覆盖
+                        int seq = 1;
+                        while (dst.exists()) {
+                            String b = safe;
+                            String ext = "";
+                            int dot = safe.lastIndexOf('.');
+                            if (dot > 0) {
+                                b = safe.substring(0, dot);
+                                ext = safe.substring(dot);
+                            }
+                            dst = new java.io.File(dir, b + "_" + seq + ext);
+                            seq++;
+                        }
+                        java.io.InputStream in = getContentResolver().openInputStream(fUri);
+                        if (in == null) {
+                            throw new Exception("无法读取该文件");
+                        }
+                        java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
+                        long total = 0;
+                        try {
+                            byte[] buf = new byte[65536];
+                            int r;
+                            while ((r = in.read(buf)) > 0) {
+                                out.write(buf, 0, r);
+                                total += r;
+                            }
+                        } finally {
+                            try {
+                                in.close();
+                            } catch (Throwable ignored) {
+                            }
+                            try {
+                                out.close();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        AppLog.log("VIEW", "转存完成 " + total + " 字节 → " + dst.getAbsolutePath());
+                        final String dirS = dir.getAbsolutePath();
+                        final String fnS = dst.getName();
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    ensureFiles();
+                                    if (mFiles != null) {
+                                        mFiles.activePane().revealExternalFile(dirS, fnS);
+                                    }
+                                    toastLong("已转存并定位：" + fnS);
+                                } catch (Throwable t) {
+                                    AppLog.log("VIEW", "转存后定位失败", t);
+                                }
+                            }
+                        });
+                    } catch (final Throwable t) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                showTextDialog("转存失败", String.valueOf(t.getMessage())
+                                        + "\n\nQQ 的分享 URI 可能已失效，请直接在 QQ 的"
+                                        + " file_recv 目录里找，或重新发送。");
+                            }
+                        });
+                    }
+                }
+            }, "view-copy").start();
         } catch (Throwable t) {
             AppLog.log("VIEW", "处理外部打开失败", t);
         }
@@ -1087,7 +1159,8 @@ public class MainActivity extends Activity {
         mFilesCard = new FrameLayout(this);
         mFilesCard.setBackgroundColor(0x00000000);
         // 底栏浮在上面，文件页底部留出空间
-        mFilesCard.setPadding(0, 0, 0, dp(112));
+        // 目录管理内容铺满整屏；底栏是悬浮玻璃胶囊，列表在它下面滚动
+        mFilesCard.setPadding(0, 0, 0, dp(8));
         mFilesCard.setClipToOutline(true);
         mFilesCard.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override

@@ -1003,7 +1003,7 @@ public class FileBrowserPanel extends LinearLayout {
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setLayoutParams(new AbsListView.LayoutParams(MATCH, WRAP));
-        wrap.setPadding(dpI(10), dpI(3), dpI(10), dpI(3));
+        wrap.setPadding(dpI(10), dpI(3), dpI(10), dpI(96));
 
         MiuixCard card = new MiuixCard(ctx);
         card.radiusDp(14);
@@ -2062,6 +2062,7 @@ public class FileBrowserPanel extends LinearLayout {
 
     private void genericMenu(final Entry e) {
         ArrayList<String> items = new ArrayList<>();
+        items.add("批量选择");
         items.add("复制路径");
         items.add("属性");
         if (isTextLike(e)) {
@@ -2077,7 +2078,10 @@ public class FileBrowserPanel extends LinearLayout {
             @Override
             public void onClick(DialogInterface d, int which) {
                 String label = arr[which];
-                if ("复制路径".equals(label)) {
+                if ("批量选择".equals(label)) {
+                    setSelectMode(true);
+                    toggleSelect(e);
+                } else if ("复制路径".equals(label)) {
                     copyPath(e.path);
                 } else if ("属性".equals(label)) {
                     showProps(e);
@@ -2098,6 +2102,7 @@ public class FileBrowserPanel extends LinearLayout {
 
     private void showItemMenu(final Entry e) {
         ArrayList<String> items = new ArrayList<>();
+        items.add("批量选择");
         items.add("复制");
         items.add("剪切");
         items.add("粘贴");
@@ -2118,7 +2123,10 @@ public class FileBrowserPanel extends LinearLayout {
             @Override
             public void onClick(DialogInterface d, int which) {
                 String label = arr[which];
-                if ("复制".equals(label)) {
+                if ("批量选择".equals(label)) {
+                    setSelectMode(true);
+                    toggleSelect(e);       // 长按的这条默认选上
+                } else if ("复制".equals(label)) {
                     sClip = e.path;
                     sCut = false;
                     toast("已复制：" + e.name);
@@ -2785,11 +2793,14 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     /** 内置快捷：应用数据等常用 root 目录。 */
+    /** MT 管理器风格的「应用数据」直达：user 0 / user 999（平行视界/双开）都能进。 */
     private String[][] builtinBookmarks() {
         String pkg = getContext().getPackageName();
         return new String[][]{
-                {"本应用数据", "/data/user/0/" + pkg},
-                {"应用数据", "/data/data"},
+                {"本应用数据1", "/data/user/0/" + pkg},
+                {"本应用数据2", "/data/user/999/" + pkg},
+                {"Android/data(本应用)", "/storage/emulated/0/Android/data/" + pkg},
+                {"Android/obb(本应用)", "/storage/emulated/0/Android/obb/" + pkg},
                 {"ADB", "/data/adb"},
                 {"临时", "/data/local/tmp"},
                 {"下载", "/sdcard/Download"},
@@ -2807,6 +2818,15 @@ public class FileBrowserPanel extends LinearLayout {
             mBookmarkRow.addView(chip(c, b[0], F_FIELD, F_TEXT, new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    // 先探测目录可读性：root 身份下大部分目录都应可读，
+                    // 读不到时给用户明确原因，而不是跳过去看到空列表
+                    String probe = Shell.execSync(
+                            "ls " + Shell.quote(b[1]) + " >/dev/null 2>&1 && echo __OK__ || echo __NO__",
+                            8000);
+                    if (probe == null || !probe.contains("__OK__")) {
+                        toast("无法读取该目录（不存在或无权限）：" + b[1]);
+                        return;
+                    }
                     navigateTo(b[1]);
                 }
             }, null));
