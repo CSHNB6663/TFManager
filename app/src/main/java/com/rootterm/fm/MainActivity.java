@@ -3404,17 +3404,23 @@ public class MainActivity extends Activity {
     /** 重建设置页，让新选择立刻反映到界面上。 */
     private void refreshSettingsPage() {
         try {
-            if (mSettingsPage != null && mPages != null) {
-                int idx = mPages.indexOfChild(mSettingsPage);
-                // 设置页懒加载：首次进入「设置」才构建，缩短冷启动时间
-        mSettingsPage = null;
-                if (idx >= 0) {
-                    mPages.removeViewAt(idx);
-                }
-                mPages.addView(mSettingsPage, idx < 0 ? 0 : idx,
-                        new FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT));
+            if (mPages == null) {
+                return;
+            }
+            int idx = -1;
+            if (mSettingsPage != null) {
+                idx = mPages.indexOfChild(mSettingsPage);
+                mPages.removeView(mSettingsPage);
+            }
+            // 懒加载下 mSettingsPage 可能本来就是 null（没进过设置页），
+            // 不能把 null addView 进去 —— 之前白屏正是这里
+            mSettingsPage = buildSettingsPage();
+            mPages.addView(mSettingsPage,
+                    idx < 0 ? Math.min(1, mPages.getChildCount()) : idx,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+            if (mTab == TAB_SETTINGS) {
                 selectTab(TAB_SETTINGS);
             }
         } catch (Throwable t) {
