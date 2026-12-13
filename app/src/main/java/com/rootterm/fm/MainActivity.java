@@ -590,12 +590,32 @@ public class MainActivity extends Activity {
         if (mNavPill == null || !(mNavPill.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
             return;
         }
+        boolean wasCollapsed = mNavPillCollapsed;
         mNavPillCollapsed = tab == TAB_FILES;
         if (mNavPillCollapsed) {
             collapseNavPillToOrb();
-        } else {
+        } else if (wasCollapsed) {
+            // 只有「从圆球展开」才播动画；普通页间切换直接置终态，
+            // 避免 expand 动画与页面进入动画叠加造成跳动
             expandNavPill();
+        } else {
+            ensureNavPillCentered();
         }
+    }
+
+    /** 无动画直接恢复居中完整胶囊（页间切换用）。 */
+    private void ensureNavPillCentered() {
+        if (mNavPill == null) {
+            return;
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.leftMargin = 0;
+        lp.bottomMargin = Math.max(mInsetBottom, dp(14));
+        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        mNavPill.setLayoutParams(lp);
+        mNavPill.setOnClickListener(null);
     }
 
     /** 收缩动画的起始快照（进入目录管理页时记录）。 */
@@ -718,13 +738,7 @@ public class MainActivity extends Activity {
         va.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator a) {
-                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-                // 还原为居中 gravity，宽高自适应
-                p.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                p.leftMargin = 0;
-                p.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                p.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                mNavPill.setLayoutParams(p);
+                // 保持绝对定位终态，不做二次 relayout（会跳一下）
             }
         });
         va.start();

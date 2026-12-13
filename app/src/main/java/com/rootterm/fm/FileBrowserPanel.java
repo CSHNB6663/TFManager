@@ -517,6 +517,17 @@ public class FileBrowserPanel extends LinearLayout {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
+                // root 探测是异步的：启动瞬间进文件面板时 sRoot 尚未就绪，
+                // ls 会走无权限的 sh -c → 空目录。等探测完成（最多 3 秒）再读。
+                if (!Shell.isRoot()) {
+                    for (int i = 0; i < 30 && !Shell.isRoot(); i++) {
+                        try {
+                            Thread.sleep(100);
+                        } catch (InterruptedException ignored) {
+                            return;
+                        }
+                    }
+                }
                 LoadResult loaded;
                 try {
                     loaded = load(dir);
