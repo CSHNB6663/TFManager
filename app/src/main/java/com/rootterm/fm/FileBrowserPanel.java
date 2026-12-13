@@ -568,8 +568,10 @@ public class FileBrowserPanel extends LinearLayout {
             }
         } else if (sTimeStyle) {
             out = safeExec("ls -la --time-style=+%Y-%m-%d_%H:%M " + q + " 2>&1", 20000);
+            sLastRaw = out;
         } else {
             out = safeExec("ls -la " + q + " 2>&1", 20000);
+            sLastRaw = out;
         }
         if (containsIgnoreCase(out, "permission denied")) {
             res.denied = true;
