@@ -517,15 +517,14 @@ public class FileBrowserPanel extends LinearLayout {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                // root 探测是异步的：启动瞬间进文件面板时 sRoot 尚未就绪，
+                // root 探测是异步的：启动瞬间进文件面板时探测尚未完成，
                 // ls 会走无权限的 sh -c → 空目录。等探测完成（最多 3 秒）再读。
-                if (!Shell.isRoot()) {
-                    for (int i = 0; i < 30 && !Shell.isRoot(); i++) {
-                        try {
-                            Thread.sleep(100);
-                        } catch (InterruptedException ignored) {
-                            return;
-                        }
+                // 注意：等的是「探测完成」而非「root=true」，无 root 设备不用白等。
+                for (int i = 0; i < 30 && !Shell.hasProbeResult(); i++) {
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException ignored) {
+                        return;
                     }
                 }
                 LoadResult loaded;
@@ -684,7 +683,9 @@ public class FileBrowserPanel extends LinearLayout {
                 emptyView.setText("加载失败\n" + r.error);
                 emptyView.setTextColor(F_RED);
             } else {
-                emptyView.setText("空目录");
+                emptyView.setText(Shell.isRoot()
+                        ? "空目录\n\n（root 已就绪；若该目录实际有内容，\n可能是 SELinux 拦截了读取）"
+                        : "空目录\n\n（未获取 root，部分目录无法读取）");
                 emptyView.setTextColor(F_DIM);
             }
         }
