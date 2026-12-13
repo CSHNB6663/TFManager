@@ -2761,17 +2761,110 @@ public class FileBrowserPanel extends LinearLayout {
         return new AlertDialog.Builder(act, LIGHT_DIALOG);
     }
 
-    private void menu(String title, String[] items, DialogInterface.OnClickListener cb) {
+    /**
+     * 卡片式操作菜单：白色圆角卡片，标题在顶部，选项为独立行，
+     * 替代系统 AlertDialog 的通栏列表样式。
+     */
+        /** dp 换算（本方法内使用）。 */
+    private int menuDp(float v) {
+        return Math.round(v * getContext().getResources().getDisplayMetrics().density);
+    }
+
+    private void menu(String title, String[] items, final DialogInterface.OnClickListener cb) {
         if (act == null || items == null) {
             return;
         }
-        AlertDialog.Builder b = lightBuilder();
-        if (title != null && !title.isEmpty()) {
-            b.setTitle(title);
+        final android.app.Dialog d = new android.app.Dialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        Context c = act;
+        float den = c.getResources().getDisplayMetrics().density;
+        int dpV = (int) (den * 1f);
+        int ph = (int) (den * 22), pv = (int) (den * 18);
+
+        android.widget.FrameLayout card = new android.widget.FrameLayout(c);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(menuDp(22));
+        bg.setStroke(Math.max(1, menuDp(1)), 0x14000000);
+        card.setBackground(bg);
+        card.setPadding(ph, pv, ph, pv);
+        card.setElevation(menuDp(16));
+        card.setClipToOutline(true);
+
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        card.addView(col, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 标题
+        TextView t = UiConfig.text(c, title == null ? "" : title, 16f, 0xFF191919);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        col.addView(t);
+
+        // 分隔线
+        View line = new View(c);
+        line.setBackgroundColor(0x14000000);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, menuDp(1)));
+        llp.topMargin = menuDp(12);
+        col.addView(line, llp);
+
+        // 选项行
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            String it = items[i];
+            boolean danger = "删除".equals(it);
+            TextView row = UiConfig.text(c, it, 14.5f, danger ? 0xFFE8481F : 0xFF333333);
+            row.setPadding(0, menuDp(14), 0, menuDp(14));
+            row.setClickable(true);
+            GradientDrawable ripple = new GradientDrawable();
+            ripple.setColor(0x0F000000);
+            ripple.setCornerRadius(menuDp(10));
+            row.setBackground(ripple);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if (cb != null) {
+                        cb.onClick(d, idx);
+                    }
+                }
+            });
+            col.addView(row);
         }
-        b.setItems(items, cb);
-        b.setNegativeButton("取消", null);
-        showAlert(b);
+
+        // 取消（右下角）
+        TextView cancel = UiConfig.text(c, "取消", 14f, F_ACCENT);
+        cancel.setGravity(Gravity.END);
+        cancel.setPadding(0, menuDp(10), 0, 0);
+        cancel.setClickable(true);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        col.addView(cancel);
+
+        d.setContentView(card);
+        d.setCanceledOnTouchOutside(true);
+        d.setCancelable(true);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.86f);
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.32f;
+            w.setAttributes(lp);
+        }
+        com.rootterm.fm.Motion.dialogEnter(card);
+        d.show();
     }
 
     private AlertDialog showAlert(AlertDialog.Builder b) {
