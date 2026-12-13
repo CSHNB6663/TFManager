@@ -1535,7 +1535,7 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     private void apkMenu(final Entry e) {
-        String[] items = {"安装包体检", "复制为 .apk 并安装", "以 root 安装", "查看属性", "复制路径"};
+        String[] items = {"安装包体检", "复制为 .apk 并安装", "以 root 安装（pm install）", "查看属性", "复制路径"};
         menu(e.name, items, new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int which) {
@@ -1575,13 +1575,44 @@ public class FileBrowserPanel extends LinearLayout {
             @Override
             public void run() {
                 StringBuilder out = new StringBuilder();
-                int code = Shell.execSyncCode("pm install -r " + Shell.quote(e.path), 180000, out);
+                String path = e.path;
+                // pm 对后缀挑剔：xxx.apk.1 这类先复制成 .apk 再装
+                if (!e.name.toLowerCase(Locale.US).endsWith(".apk")) {
+                    String tmp = "/data/local/tmp/rootterm-install.apk";
+                    String cp = "cp -f " + Shell.quote(e.path) + " " + tmp
+                            + " && chmod 644 " + tmp;
+                    int c = Shell.execSyncCode(cp, 60000, out);
+                    if (c != 0) {
+                        final String fo0 = out.toString();
+                        postUi(new Runnable() {
+                            @Override
+                            public void run() {
+                                toastLong("复制到临时目录失败：" + safeLine(fo0, -1));
+                                showTextDialog("安装失败", fo0);
+                            }
+                        });
+                        return;
+                    }
+                    path = tmp;
+                    out.setLength(0);
+                }
+
+                int code = Shell.execSyncCode("pm install -r " + Shell.quote(path), 180000, out);
+                String o1 = out.toString();
+                // 版本降级（装旧版）会被拒绝，用户明确要覆盖时再带 -d 重试一次
+                if (!containsIgnoreCase(o1, "Success") && containsIgnoreCase(o1, "DOWNGRADE")) {
+                    out.setLength(0);
+                    code = Shell.execSyncCode("pm install -r -d " + Shell.quote(path),
+                            180000, out);
+                    o1 = out.toString();
+                    AppLog.log("APK", "降级安装重试");
+                }
                 final int fc = code;
-                final String fo = out.toString();
+                final String fo = o1;
                 postUi(new Runnable() {
                     @Override
                     public void run() {
-                        boolean ok = fc == 0 && containsIgnoreCase(fo, "success");
+                        boolean ok = containsIgnoreCase(fo, "Success");
                         toastLong(ok ? "安装成功：" + e.name
                                 : "安装失败(" + fc + ")：" + safeLine(fo, fc));
                         showTextDialog("安装结果 · " + e.name, fo.isEmpty() ? "(无输出)" : fo);
