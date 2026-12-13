@@ -295,11 +295,30 @@ public final class MiuixWindow {
             }
 
             if (content != null) {
+                // 限高滚动容器：内容超过屏幕可用高度时可滚动，而不是被截断。
+                // 高度取屏幕高的 62%，给标题栏/按钮区留空间
+                int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.62f);
+                ScrollView sv = new ScrollView(ctx);
+                sv.addView(content, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
                 LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT);
                 cp.topMargin = MiuixTheme.dp(ctx, 12);
-                col.addView(content, cp);
+                col.addView(sv, cp);
+                // 只有内容真正超出时才限制高度（WRAP_CONTENT 会自动收缩）
+                sv.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (content.getHeight() > maxH) {
+                            LinearLayout.LayoutParams l2 =
+                                    (LinearLayout.LayoutParams) sv.getLayoutParams();
+                            l2.height = maxH;
+                            sv.setLayoutParams(l2);
+                        }
+                    }
+                });
             }
 
             // 玻璃按钮区
