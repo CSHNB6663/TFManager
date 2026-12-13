@@ -16,6 +16,13 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class MultiDownloader {
 
+    /** 下载到的内容类型不对（网页/非目标格式）：重试镜像没有意义，应立即停止。 */
+    public static class BadContentException extends Exception {
+        public BadContentException(String msg) {
+            super(msg);
+        }
+    }
+
     /** 进度回调（可能来自任意线程）。 */
     public interface Progress {
         void onProgress(long done, long total);
@@ -60,9 +67,9 @@ public final class MultiDownloader {
         Throwable last = null;
         for (String cand : Mirrors.downloadOrder(url)) {
             try {
-                if (out.exists() && !out.delete()) {
-                    // 删不掉就换个文件名，避免写入旧内容
-                    out = new File(out.getParentFile(), out.getName() + ".part");
+                // 无需预删：单线程 FileOutputStream 会截断，多线程用 setLength 覆盖
+                if (out.exists()) {
+                    out.delete();
                 }
                 boolean ok = download(cand, out, threads, p);
                 if (ok) {
@@ -71,6 +78,10 @@ public final class MultiDownloader {
                     }
                     return true;
                 }
+            } catch (BadContentException bce) {
+                // 内容不对（网页错误页/非 APK）换镜像也一样，直接停，避免反复重下
+                AppLog.log("DL", "内容错误，停止重试: " + bce.getMessage());
+                throw bce;
             } catch (Throwable t) {
                 last = t;
                 AppLog.log("DL", "下载失败(" + (cand.equals(url) ? "原始" : "镜像") + "): " + t.getMessage());
@@ -130,7 +141,7 @@ public final class MultiDownloader {
         // 2) 不支持 Range 或文件太小 → 单线程
         if (!rangeOk || total < 2 * 1024 * 1024 || n == 1) {
             boolean okSingle = single(url, out, p);
-            verifyAudioOrThrow(out);
+            verifyDownloaded(out);
             return okSingle;
         }
 
@@ -199,7 +210,7 @@ public final class MultiDownloader {
         if (p != null) {
             p.onProgress(total, total);
         }
-        verifyAudioOrThrow(out);
+        verifyDownloaded(out);
         AppLog.log("DL", "多线程完成 " + n + " 线程 · " + total + " 字节");
         return true;
     }
@@ -319,14 +330,17 @@ public final class MultiDownloader {
      * 下完再验一遍文件头：真正的音频要么有 ID3/FLAC/Ogg 标记，要么是 MPEG 帧同步。
      * 不是音频就删掉，别把网页存成 .mp3 留在用户目录里。
      */
-    private static void verifyAudioOrThrow(File f) throws Exception {
+    private static void verifyDownloaded(File f) throws Exception {
         if (f == null || !f.exists()) {
             throw new Exception("下载失败：文件不存在");
         }
         long len = f.length();
-        if (len < 4096) {
+        // APK 是 ZIP，走单独校验；其它按音频处理
+        final boolean apk = f.getName().toLowerCase().endsWith(".apk");
+        final long minLen = apk ? 64 * 1024 : 4096;
+        if (len < minLen) {
             f.delete();
-            throw new Exception("下载内容过小（" + len + " 字节），不是完整音频");
+            throw new BadContentException("下载内容过小（" + len + " 字节），不是有效文件");
         }
         byte[] head = new byte[12];
         java.io.FileInputStream in = null;
@@ -352,15 +366,30 @@ public final class MultiDownloader {
         boolean ogg = head[0] == 'O' && head[1] == 'g' && head[2] == 'g' && head[3] == 'S';
         boolean mpeg = (head[0] & 0xFF) == 0xFF && (head[1] & 0xE0) == 0xE0;
         boolean riff = head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F';
+        boolean zip = head[0] == 'P' && head[1] == 'K'
+                && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
         boolean html = head[0] == '<' || (head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF);
-        if (id3 || ftyp || flac || ogg || mpeg || riff) {
+
+        if (apk) {
+            if (zip) {
+                return;
+            }
+            f.delete();
+            if (html) {
+                throw new BadContentException("下载到的是网页而不是安装包，"
+                        + "更新源可能返回了错误页或被拦截");
+            }
+            throw new BadContentException("下载内容不是有效的 APK（缺少 ZIP 头）");
+        }
+        if (id3 || ftyp || flac || ogg || mpeg || riff || zip) {
             return;
         }
         f.delete();
         if (html) {
-            throw new Exception("下载到的是一段网页（HTML），不是音频：该曲目可能没有版权或需要会员");
+            throw new BadContentException("下载到的是一段网页（HTML），不是音频："
+                    + "该曲目可能没有版权或需要会员");
         }
-        throw new Exception("下载内容不是可识别的音频格式，已删除");
+        throw new BadContentException("下载内容不是可识别的音频格式，已删除");
     }
 
     /** 打开连接，手动跟随重定向（保留 Range 头；http 优先升级为 https）。 */
