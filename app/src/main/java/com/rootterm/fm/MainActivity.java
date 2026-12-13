@@ -584,6 +584,44 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
+    /**
+     * 目录管理页：底栏胶囊移动到左下角并缩小成圆形球（只显示图标），
+     * 让出整条底部空间给文件列表；离开该页时还原为居中胶囊。
+     */
+    private void animateNavPillForTab(int tab) {
+        if (mNavPill == null || !(mNavPill.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+        final boolean files = tab == TAB_FILES;
+        mNavPill.animate().cancel();
+        if (files) {
+            // 缩到只剩第一个图标：宽变 64dp 圆形，移动到左下
+            mNavPill.animate()
+                    .scaleX(0.42f).scaleY(0.42f)
+                    .x(dp(40f)).y(dp(4f))
+                    .setInterpolator(Motion.EMPHASIZED)
+                    .setDuration(280)
+                    .withLayer()
+                    .start();
+            // 记住原 gravity 供还原（scale 之外还需要改变 gravity）
+            lp.gravity = Gravity.BOTTOM | Gravity.START;
+            lp.leftMargin = dp(16);
+            lp.bottomMargin = Math.max(mInsetBottom, dp(8));
+        } else {
+            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            lp.leftMargin = 0;
+            lp.bottomMargin = Math.max(mInsetBottom, dp(14));
+            mNavPill.animate()
+                    .scaleX(1f).scaleY(1f)
+                    .setInterpolator(Motion.EMPHASIZED)
+                    .setDuration(280)
+                    .withLayer()
+                    .start();
+        }
+        mNavPill.setLayoutParams(lp);
+    }
+
     // ------------------------------------------------------------ 启动动画
 
     /** 动画播放期间为 true：所有启动弹窗都排队等它播完。 */
@@ -1073,6 +1111,8 @@ public class MainActivity extends Activity {
         if (mMiuixNav != null && mMiuixNav.selected() != tab) {
             mMiuixNav.select(tab, false);
         }
+        // 目录管理页：底栏胶囊缩小为左侧圆形球（不遮挡列表）；离开时还原居中
+        animateNavPillForTab(tab);
         refreshNavBackdrop();
         // 切换页面淡入 + 轻微上浮
         View shown = tab == TAB_HOME ? mHomePage
