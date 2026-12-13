@@ -2080,11 +2080,34 @@ public class FileBrowserPanel extends LinearLayout {
                             c.getPackageManager();
                     java.util.List<android.content.pm.ApplicationInfo> apps =
                             pm.getInstalledApplications(0);
-                    for (android.content.pm.ApplicationInfo ai : apps) {
-                        String dataPath = ai.dataDir;
-                        if (dataPath == null || dataPath.isEmpty()) {
-                            continue;
+                    // 一次性预取：user 列表 + 每个 user 的包名集合（共 N_user 次 shell，
+                    // 而不是 N_app × N_user 次）
+                    java.util.LinkedHashMap<String, java.util.HashSet<String>> userPkgs =
+                            new java.util.LinkedHashMap<String, java.util.HashSet<String>>();
+                    String usersOut = Shell.execSync("ls /data/user 2>/dev/null", 8000);
+                    if (usersOut != null) {
+                        for (String u : usersOut.trim().split("\\s+")) {
+                            if (u.isEmpty()) {
+                                continue;
+                            }
+                            String pkgs = Shell.execSync("ls /data/user/" + u + " 2>/dev/null", 10000);
+                            java.util.HashSet<String> set = new java.util.HashSet<String>();
+                            if (pkgs != null) {
+                                for (String p2 : pkgs.trim().split("\\s+")) {
+                                    if (!p2.isEmpty()) {
+                                        set.add(p2);
+                                    }
+                                }
+                            }
+                            userPkgs.put(u, set);
                         }
+                    }
+                    // 无 root 时至少兜底 user 0
+                    if (userPkgs.isEmpty()) {
+                        userPkgs.put("0", new java.util.HashSet<String>());
+                    }
+
+                    for (android.content.pm.ApplicationInfo ai : apps) {
                         CharSequence label = pm.getApplicationLabel(ai);
                         android.graphics.drawable.Drawable icon;
                         try {
@@ -2092,37 +2115,22 @@ public class FileBrowserPanel extends LinearLayout {
                         } catch (Throwable ignored) {
                             icon = c.getDrawable(android.R.drawable.sym_def_app_icon);
                         }
-                        // 该应用在多个 user 下有数据时，各生成一行
-                        String usersOut = Shell.execSync(
-                                "ls /data/user 2>/dev/null", 8000);
-                        // 只扫一次 user 列表
-                        java.util.LinkedHashSet<String> users = new java.util.LinkedHashSet<String>();
-                        if (usersOut != null) {
-                            for (String u : usersOut.trim().split("\\s+")) {
-                                if (!u.isEmpty()) {
-                                    users.add(u);
-                                }
+                        String lbl = label == null ? ai.packageName : label.toString();
+                        boolean any = false;
+                        for (java.util.Map.Entry<String, java.util.HashSet<String>> en
+                                : userPkgs.entrySet()) {
+                            String u = en.getKey();
+                            // 该 user 扫描失败（空集合）时兜底信任 PackageManager 的主路径
+                            boolean trust = en.getValue().isEmpty() && "0".equals(u);
+                            if (trust || en.getValue().contains(ai.packageName)) {
+                                String path = trust ? ai.dataDir
+                                        : "/data/user/" + u + "/" + ai.packageName;
+                                list.add(new AppDataEntry(icon, lbl + " · u" + u, path));
+                                any = true;
                             }
                         }
-                        boolean primaryChecked = false;
-                        for (String u : users) {
-                            String p = "/data/user/" + u + "/" + ai.packageName;
-                            String chk = Shell.execSync(
-                                    "test -d " + Shell.quote(p) + " && echo __Y__ || echo __N__", 6000);
-                            if (chk != null && chk.contains("__Y__")) {
-                                list.add(new AppDataEntry(icon,
-                                        (label == null ? ai.packageName : label.toString())
-                                                + " · u" + u, p));
-                                if ("0".equals(u)) {
-                                    primaryChecked = true;
-                                }
-                            }
-                        }
-                        if (!primaryChecked && users.isEmpty()) {
-                            // 探测失败时至少给出主数据目录
-                            list.add(new AppDataEntry(icon,
-                                    label == null ? ai.packageName : label.toString(),
-                                    dataPath));
+                        if (!any && ai.dataDir != null && !ai.dataDir.isEmpty()) {
+                            list.add(new AppDataEntry(icon, lbl, ai.dataDir));
                         }
                     }
                 } catch (Throwable t) {
@@ -3248,12 +3256,9 @@ public class FileBrowserPanel extends LinearLayout {
     private String[][] builtinBookmarks() {
         String pkg = getContext().getPackageName();
         return new String[][]{
-                {"本应用数据1", "/data/user/0/" + pkg},
-                {"本应用数据2", "/data/user/999/" + pkg},
-                {"Android/data(本应用)", "/storage/emulated/0/Android/data/" + pkg},
-                {"Android/obb(本应用)", "/storage/emulated/0/Android/obb/" + pkg},
+                {"本应用数据", "/data/user/0/" + pkg},
+                {"Android/data", "/storage/emulated/0/Android/data/" + pkg},
                 {"ADB", "/data/adb"},
-                {"临时", "/data/local/tmp"},
                 {"下载", "/sdcard/Download"},
         };
     }

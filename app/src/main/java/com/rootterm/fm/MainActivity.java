@@ -603,7 +603,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 收缩：目录管理页用。 */
+    /** 收缩：目录管理页用。容器收成 56dp 圆球（比例不变，内容居中裁剪），移到左下。 */
     private void collapseNavPillToOrb() {
         if (mNavPill == null) {
             return;
@@ -611,15 +611,16 @@ public class MainActivity extends Activity {
         final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
         mNavPill.animate().cancel();
         mNavPill.animate()
-                .scaleX(0.42f).scaleY(0.42f)
-                .x(dp(40f)).y(dp(4f))
                 .setInterpolator(Motion.EMPHASIZED)
                 .setDuration(280)
                 .withLayer()
                 .start();
+        // 关键：改 layoutParams 尺寸（不是 scale），内容比例保持不变
+        lp.width = dp(56);
+        lp.height = dp(56);
         lp.gravity = Gravity.BOTTOM | Gravity.START;
         lp.leftMargin = dp(16);
-        lp.bottomMargin = Math.max(mInsetBottom, dp(8));
+        lp.bottomMargin = Math.max(mInsetBottom, dp(10));
         mNavPill.setLayoutParams(lp);
         if (mOrbClickListener == null) {
             mOrbClickListener = new View.OnClickListener() {
@@ -642,18 +643,17 @@ public class MainActivity extends Activity {
         final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
         mNavPill.animate().cancel();
         mNavPill.animate()
-                .scaleX(1f).scaleY(1f)
                 .setInterpolator(Motion.EMPHASIZED)
                 .setDuration(280)
                 .withLayer()
                 .start();
+        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         lp.leftMargin = 0;
         lp.bottomMargin = Math.max(mInsetBottom, dp(14));
         mNavPill.setLayoutParams(lp);
-        // 恢复标签切换点击（item 自己的点击会覆盖它，这里只需清掉 orb 行为）
         mNavPill.setOnClickListener(null);
-        mNavPillCollapsed = false;
     }
 
     private void animateNavPillForTabLegacy(int tab) {
