@@ -38,6 +38,7 @@ import android.widget.Toast;
 import com.miuix.ui.MiuixCard;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
@@ -91,7 +92,7 @@ public class FileBrowserPanel extends LinearLayout {
     private static final int HISTORY_MAX = 50;
     private static final long TEXT_SIZE_LIMIT = 512L * 1024L;
 
-    // 文件类型图标（MIUIX 风格圆角方块 + 白色字形；字形来自 MDI 图标集）
+    // 文件类型图标（MIUIX 风格圆角方块 + 白色字形; 字形来自 MDI 图标集）
     private static final int ICON_DIR = 0;
     private static final int ICON_FILE = 1;
     private static final int ICON_LINK = 2;
@@ -258,6 +259,13 @@ public class FileBrowserPanel extends LinearLayout {
     private static String sClip = null;
     private static boolean sCut = false;
 
+    /** 批量选择模式：选中的路径集合 + 是否多选激活。 */
+    private final java.util.LinkedHashSet<String> mSelected =
+            new java.util.LinkedHashSet<String>();
+    private boolean mSelectMode = false;
+    /** 批量操作条（选择模式时显示在底部）。 */
+    private LinearLayout mBatchBar;
+
     private int loadSeq = 0;
     /** 下次 apply 时是否播放入场动画（只在切目录时播）。 */
     private boolean pendingAnimateIn;
@@ -328,7 +336,7 @@ public class FileBrowserPanel extends LinearLayout {
 
         updateStats();
         reload();
-        // MainActivity 也会探测，这里再兜一次：探测完成后刷新身份标签；拿到 root 则重载一遍
+        // MainActivity 也会探测，这里再兜一次：探测完成后刷新身份标签; 拿到 root 则重载一遍
         Shell.detectRootAsync(new Runnable() {
             @Override
             public void run() {
@@ -461,6 +469,10 @@ public class FileBrowserPanel extends LinearLayout {
                         }
                     }, 60);
                 }
+                if (mSelectMode) {
+                    toggleSelect(entry);
+                    return;
+                }
                 onClickEntry(entry);
             }
         });
@@ -471,6 +483,10 @@ public class FileBrowserPanel extends LinearLayout {
                     return false;
                 }
                 activate();
+                if (mSelectMode) {
+                    toggleSelect(visible.get(position));
+                    return true;
+                }
                 showItemMenu(visible.get(position));
                 return true;
             }
@@ -1561,25 +1577,39 @@ public class FileBrowserPanel extends LinearLayout {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                // 1) 体检：文件头
-                byte[] head = new byte[8];
-                int got = 0;
-                java.io.FileInputStream in = null;
-                try {
-                    in = new java.io.FileInputStream(e.path);
-                    got = in.read(head);
-                } catch (Throwable ignored) {
-                } finally {
+                // 1) 体检：文件头。
+                // 注意：root 下 Java FileInputStream 读 /storage 上的文件
+                // 可能因 FUSE 权限返回 0 字节（报「非 ZIP」），用 shell dd 读最可靠
+                String headHex = Shell.execSync(
+                        "dd if=" + Shell.quote(e.path) + " bs=8 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n'",
+                        10000).trim();
+                if (headHex == null || headHex.length() < 8) {
+                    // 兜底：再用 Java 直读一次
+                    byte[] head = new byte[8];
+                    int got = 0;
+                    java.io.FileInputStream in = null;
                     try {
-                        if (in != null) {
-                            in.close();
-                        }
+                        in = new java.io.FileInputStream(e.path);
+                        got = in.read(head);
                     } catch (Throwable ignored) {
+                    } finally {
+                        try {
+                            if (in != null) {
+                                in.close();
+                            }
+                        } catch (Throwable ignored) {
+                        }
                     }
+                    StringBuilder sb = new StringBuilder();
+                    for (int k = 0; k < got; k++) {
+                        sb.append(String.format(Locale.US, "%02x", head[k]));
+                    }
+                    headHex = sb.toString();
                 }
-                boolean zip = got >= 4 && head[0] == 'P' && head[1] == 'K'
-                        && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
-                boolean html = got >= 1 && head[0] == '<';
+                // PK\x03\x04 = 504b0304, PK\x05\x06 = 504b0506
+                String low = headHex.toLowerCase(Locale.US);
+                boolean zip = low.startsWith("504b0304") || low.startsWith("504b0506");
+                boolean html = low.startsWith("3c") || low.startsWith("efbbbf");
                 if (html || !zip) {
                     postUi(new Runnable() {
                         @Override
@@ -2121,13 +2151,78 @@ public class FileBrowserPanel extends LinearLayout {
 
     // ------------------------------------------------------------ 复制 / 粘贴 / 删除 / chmod
 
+    /** 粘贴：支持单路径与批量（\n 分隔的多路径）。 */
     private void paste() {
         if (sClip == null || sClip.isEmpty()) {
             toastLong("剪贴板为空：先长按文件「复制」或「剪切」");
             return;
         }
-        final String src = sClip;
         final boolean cut = sCut;
+        final List<String> items = new ArrayList<String>();
+        for (String line : sClip.split("\n")) {
+            String p = line.trim();
+            if (!p.isEmpty()) {
+                items.add(p);
+            }
+        }
+        if (items.isEmpty()) {
+            toastLong("剪贴板为空");
+            return;
+        }
+        if (items.size() == 1) {
+            pasteOne(items.get(0), cut);
+            return;
+        }
+        // 批量：全部移动/复制到当前目录，忽略个别失败
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int ok = 0, fail = 0;
+                StringBuilder errs = new StringBuilder();
+                for (String src : items) {
+                    String name = basename(src);
+                    if (name.isEmpty()) {
+                        fail++;
+                        continue;
+                    }
+                    String dst = joinPath(cwd, name);
+                    if (dst.equals(src) || dst.startsWith(src.endsWith("/") ? src : src + "/")) {
+                        fail++;
+                        errs.append("跳过 ").append(name).append("（目标在源内）\n");
+                        continue;
+                    }
+                    StringBuilder o = new StringBuilder();
+                    int c = Shell.execSyncCode((cut ? "mv -f -- " : "cp -a -- ")
+                            + Shell.quote(src) + " " + Shell.quote(dst), 120000, o);
+                    if (c == 0) {
+                        ok++;
+                    } else {
+                        fail++;
+                        errs.append(name).append(": ").append(o.toString().trim()).append("\n");
+                    }
+                }
+                if (cut) {
+                    sClip = null;
+                    sCut = false;
+                }
+                final int fok = ok, ffail = fail;
+                final String ferr = errs.toString();
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        toastLong("批量完成：成功 " + fok + "，失败 " + ffail);
+                        if (ffail > 0) {
+                            showTextDialog("失败明细", ferr);
+                        }
+                        reload();
+                    }
+                });
+            }
+        }, "paste-batch").start();
+    }
+
+    /** 单条粘贴（含覆盖确认）。 */
+    private void pasteOne(final String src, final boolean cut) {
         String name = basename(src);
         if (name.isEmpty()) {
             toast("源路径无效");
@@ -2776,6 +2871,203 @@ public class FileBrowserPanel extends LinearLayout {
         return t;
     }
 
+    // ---------------------------------------------------------------- 批量选择
+
+    /** 进入/退出批量选择模式。 */
+    private void setSelectMode(boolean on) {
+        mSelectMode = on;
+        if (!on) {
+            mSelected.clear();
+        }
+        showBatchBar(on);
+        rebuildVisible();          // 刷新选中标记
+    }
+
+    /** 切换一个条目的选中态。 */
+    private void toggleSelect(Entry e) {
+        if (e == null || e.path == null || "..".equals(e.name)) {
+            return;
+        }
+        if (mSelected.contains(e.path)) {
+            mSelected.remove(e.path);
+        } else {
+            mSelected.add(e.path);
+        }
+        showBatchBar(true);
+        rebuildVisible();
+    }
+
+    private void selectAllVisible() {
+        for (Entry e : visible) {
+            if (e != null && e.path != null && !"..".equals(e.name)) {
+                mSelected.add(e.path);
+            }
+        }
+        showBatchBar(true);
+        rebuildVisible();
+    }
+
+    /** 批量操作条：底部浮层，显示选中数与操作按钮。 */
+    private void showBatchBar(boolean on) {
+        final ViewGroup host = (ViewGroup) (getParent() == null ? null : getParent().getParent());
+        if (host == null) {
+            return;
+        }
+        if (!on) {
+            if (mBatchBar != null && mBatchBar.getParent() != null) {
+                ((ViewGroup) mBatchBar.getParent()).removeView(mBatchBar);
+            }
+            return;
+        }
+        if (mBatchBar == null) {
+            mBatchBar = buildBatchBar();
+        }
+        if (mBatchBar.getParent() == null) {
+            host.addView(mBatchBar, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM));
+        }
+        mBatchBar.setVisibility(View.VISIBLE);
+        mBatchBar.bringToFront();
+        // 刷新计数
+        TextView cnt = mBatchBar.findViewById(0x5E1EC7);
+        if (cnt != null) {
+            cnt.setText("已选 " + mSelected.size() + " 项");
+        }
+    }
+
+    private LinearLayout buildBatchBar() {
+        Context c = getContext();
+        LinearLayout bar = new LinearLayout(c);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFFFFFF);
+        g.setCornerRadius(dpI(16));
+        g.setStroke(Math.max(1, dpI(1)), 0x1A000000);
+        bar.setBackground(g);
+        bar.setElevation(dpI(8));
+        bar.setPadding(dpI(16), dpI(10), dpI(16), dpI(10));
+
+        TextView cnt = UiConfig.text(c, "已选 0 项", 12.5f, F_ACCENT);
+        cnt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        cnt.setId(0x5E1EC7);
+        bar.addView(cnt);
+
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        row.addView(batchBtn(c, "全选", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectAllVisible();
+            }
+        }));
+        row.addView(batchBtn(c, "删除", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                batchDelete();
+            }
+        }));
+        row.addView(batchBtn(c, "复制", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                batchClip(false);
+            }
+        }));
+        row.addView(batchBtn(c, "剪切", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                batchClip(true);
+            }
+        }));
+        row.addView(batchBtn(c, "完成", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setSelectMode(false);
+            }
+        }));
+
+        bar.addView(row);
+        return bar;
+    }
+
+    private View batchBtn(Context c, String label, View.OnClickListener l) {
+        TextView b = UiConfig.text(c, label, 13f,
+                "删除".equals(label) ? 0xFFE8481F : F_ACCENT);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor("删除".equals(label) ? 0x14E8481F : 0x143482FF);
+        g.setCornerRadius(dpI(12));
+        b.setBackground(g);
+        b.setPadding(dpI(14), dpI(8), dpI(14), dpI(8));
+        b.setClickable(true);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.rightMargin = dpI(8);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** 批量删除：确认后逐条 rm。 */
+    private void batchDelete() {
+        if (mSelected.isEmpty()) {
+            toast("未选择任何条目");
+            return;
+        }
+        AlertDialog.Builder b = lightBuilder();
+        b.setTitle("批量删除");
+        b.setMessage("将永久删除 " + mSelected.size() + " 项（含目录内容），不可撤销。");
+        b.setPositiveButton("删除", new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int w) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        int ok = 0, fail = 0;
+                        for (String p : mSelected) {
+                            int c = Shell.execSyncCode("rm -rf -- " + Shell.quote(p), 120000, new StringBuilder());
+                            if (c == 0) {
+                                ok++;
+                            } else {
+                                fail++;
+                            }
+                        }
+                        final int fok = ok, ffail = fail;
+                        postUi(new Runnable() {
+                            @Override
+                            public void run() {
+                                toastLong("删除完成：成功 " + fok + "，失败 " + ffail);
+                                setSelectMode(false);
+                                reload();
+                            }
+                        });
+                    }
+                }, "batch-delete").start();
+            }
+        });
+        b.setNegativeButton("取消", null);
+        showAlert(b);
+    }
+
+    /** 批量复制/剪切：把所有选中路径合并成一个 sh 片段交给剪贴板，粘贴时逐条执行。 */
+    private void batchClip(final boolean cut) {
+        if (mSelected.isEmpty()) {
+            toast("未选择任何条目");
+            return;
+        }
+        // 用，分隔多路径存进剪贴板；paste() 识别多行则走批量
+
+        StringBuilder sb = new StringBuilder();
+        for (String p : mSelected) {
+            sb.append(p).append('\n');
+        }
+        sClip = sb.toString().trim();
+        sCut = cut;
+        toastLong((cut ? "已剪切 " : "已复制 ") + mSelected.size() + " 项，到目标目录点「粘贴」");
+        setSelectMode(false);
+    }
+
     private void navigateTo(String path) {
         final String norm = normalize(path);
         if (norm == null) {
@@ -2991,6 +3283,21 @@ public class FileBrowserPanel extends LinearLayout {
             d.show();
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * 外部「打开方式」跳转进来：定位到文件所在目录并选中该文件，
+     * 不自动安装 —— 用户可能只是想浏览/复制，装不装由他决定。
+     *
+     * @param dirPath 文件所在目录
+     * @param fileName 文件名
+     */
+    /**
+     * 外部「打开方式」跳转进来：导航到文件所在目录并选中该文件。
+     */
+    public void revealExternalFile(String dirPath, String fileName) {
+        pendingSelect = fileName;
+        navigateTo(dirPath);
     }
 
     /** 文本内容卡片弹窗（属性 / 安装结果 / 日志等），与菜单同风格。 */

@@ -732,21 +732,35 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            final String fname = name == null ? "" : name.toLowerCase(java.util.Locale.US);
-            final boolean isApk = fname.endsWith(".apk")
-                    || fname.matches(".*\\.apk\\.\\d+$")
-                    || fname.endsWith(".apks") || fname.endsWith(".xapk");
-            final android.net.Uri fUri = uri;
-            if (isApk) {
-                toastLong("正在安装 " + (name == null ? "文件" : name) + " …");
-                new Thread(new Runnable() {
+            // 定位优先：把文件管理切到文件所在目录并选中它，
+            // 是否安装由用户在列表里点「安装」决定
+            String parent = null;
+            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                java.io.File f = new java.io.File(uri.getPath());
+                parent = f.getParent();
+                if (name == null || name.isEmpty()) {
+                    name = f.getName();
+                }
+            }
+            if (parent != null && name != null && !name.isEmpty()) {
+                final String dir = parent;
+                final String fn = name;
+                runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        installFromUri(fUri, fname);
+                        try {
+                            ensureFiles();
+                            if (mFiles != null) {
+                                mFiles.activePane().revealExternalFile(dir, fn);
+                            }
+                            toastLong("已定位到 " + fn);
+                        } catch (Throwable t) {
+                            AppLog.log("VIEW", "定位失败", t);
+                        }
                     }
-                }, "view-install").start();
+                });
             } else {
-                toastLong("本应用只支持安装 APK，其它文件请用文件管理");
+                toastLong("无法获取文件位置");
             }
         } catch (Throwable t) {
             AppLog.log("VIEW", "处理外部打开失败", t);

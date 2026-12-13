@@ -236,7 +236,11 @@ public class DualFilePanel extends LinearLayout implements FileBrowserPanel.Host
 
     // ------------------------------------------------------------ Host 回调
 
-    @Override
+    /** 当前激活的面板。 */
+    public FileBrowserPanel activePane() {
+        return activePane != null ? activePane : leftPane;
+    }
+
     public void onPaneActivated(FileBrowserPanel pane) {
         if (pane == null) {
             return;

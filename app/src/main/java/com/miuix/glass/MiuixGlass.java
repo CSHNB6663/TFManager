@@ -406,13 +406,14 @@ public class MiuixGlass extends FrameLayout {
         canvas.save();
         canvas.clipPath(mPath);
 
-        // 3) 内部折射色带
-        if (mMaterial.refraction != 0) {
+        // 3) 内部折射色带（低配跳过）
+        if (mMaterial.refraction != 0 && !LOW_POWER) {
             canvas.drawRect(0, 0, w, h, mRefractPaint);
         }
 
-        // 4) 镜面反光（按材质厚度决定光带高度）
-        if (mMaterial.specularEnabled) {
+        // 4) 镜面反光（低配模式整个跳过：spec shader 为 null 时
+        //    Paint 会用纯黑色绘制，这是「上半变黑」的根因）
+        if (mMaterial.specularEnabled && !LOW_POWER) {
             float sh = h * mMaterial.specularHeight;
             canvas.drawRect(0, 0, w, sh, mSpecPaint);
             // 顶部一道更亮的高光细线
