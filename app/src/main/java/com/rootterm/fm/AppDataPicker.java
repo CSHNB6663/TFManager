@@ -136,7 +136,9 @@ public final class AppDataPicker {
                             //（/data/user/0 的 ls 扫描在受限 shell 下只见少数目录，
                             //  用它过滤会把 100+ 应用错杀成 3 个）
                             if ("0".equals(u)) {
-                                String path = ai.dataDir == null
+                                // ai.dataDir 是系统返回的真实路径（可能是 /data/user/0/…
+                                // 或 /data/data/…，依 ROM 而定），优先采用
+                                String path = (ai.dataDir == null || ai.dataDir.isEmpty())
                                         ? "/data/user/0/" + ai.packageName
                                         : ai.dataDir;
                                 items.add(new Item(icon, label, ai.packageName, path, 0, isSys));
