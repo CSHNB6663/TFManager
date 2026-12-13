@@ -213,3 +213,23 @@ echo "$BADGING" | grep -q "sdkVersion:'26'" || { echo "验收失败: minSdk != 2
 echo "$BADGING" | grep -q "targetSdkVersion:'37'" || { echo "验收失败: targetSdk != 37" >&2; exit 1; }
 ls -l "$APK"
 echo "BUILD OK: $ROOT/$APK"
+
+# ---- 自动清理旧版本产物：dist/ 与手机下载目录只保留当前版本 ----
+# 产物文件名形如 RootTerm-<版本>.apk / TF管理终端-<版本>.apk / TFManager-<版本>.apk
+CUR_VER="$VNAME"
+cleanup_old() {
+  local dir="$1" prefix="$2"
+  [ -d "$dir" ] || return 0
+  for f in "$dir"/${prefix}-*.apk "$dir"/${prefix}-*.apk.idsig; do
+    [ -f "$f" ] || continue
+    case "$(basename "$f")" in
+      *-"$CUR_VER".apk|*-"$CUR_VER".apk.idsig) continue ;;   # 当前版本保留
+    esac
+    rm -f -- "$f"
+    echo "  已清理旧版: $f"
+  done
+}
+cleanup_old "$DIST" "RootTerm"
+cleanup_old "$DIST" "TFManager"
+cleanup_old "/sdcard/Download" "TF管理终端"
+cleanup_old "/sdcard/Download" "TFManager"
