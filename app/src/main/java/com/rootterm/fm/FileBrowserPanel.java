@@ -540,6 +540,11 @@ public class FileBrowserPanel extends LinearLayout {
                         if (seq != loadSeq || !dir.equals(cwd)) {
                             return; // 已经切到别的目录，丢弃旧结果
                         }
+                        AppLog.log("FB", "load dir=" + dir + " entries=" + r.entries.size()
+                                + " denied=" + r.denied
+                                + " error=" + (r.error == null ? "null" : r.error)
+                                + " rawHead=" + (sLastRaw == null ? "null"
+                                    : sLastRaw.substring(0, Math.min(60, sLastRaw.length())).replace('\n', ' ')));
                         apply(r);
                     }
                 });
