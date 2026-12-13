@@ -21,6 +21,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
 import android.view.GestureDetector;
+import android.animation.ValueAnimator;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -370,17 +371,11 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackground(ThemeColors.pageBackground());  // 唯一的渐变层
 
+        // 左右滑动切页已移除：页面切换只走底部导航点击
         mPages = new SwipeBox(this, new SwipeBox.Callback() {
             @Override
             public void onSwipe(int direction) {
-                if (mTermVisible
-                        || (mSafDialog != null && mSafDialog.isShowing())) {
-                    return;
-                }
-                int next = mTab + direction;
-                if (next >= TAB_HOME && next <= TAB_SETTINGS) {
-                    selectTab(next);
-                }
+                // no-op
             }
         });
         mPages.setBackgroundColor(0x00000000);
@@ -603,25 +598,66 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 收缩：目录管理页用。容器收成 56dp 圆球（比例不变，内容居中裁剪），移到左下。 */
+    /** 收缩动画的起始快照（进入目录管理页时记录）。 */
+    private FrameLayout.LayoutParams mNavSnapshot;
+
+    /** 记录居中胶囊时的布局参数（用于还原与动画起点）。 */
+    private void snapshotNavPill() {
+        if (mNavPill == null) {
+            return;
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+        mNavSnapshot = new FrameLayout.LayoutParams(lp);
+        // 用当前实际位置估算宽高（WRAP_CONTENT 时取真实测量值）
+        if (lp.width == ViewGroup.LayoutParams.WRAP_CONTENT) {
+            lp.width = mNavPill.getWidth() > 0 ? mNavPill.getWidth() : dp(260);
+        }
+        if (lp.height == ViewGroup.LayoutParams.WRAP_CONTENT) {
+            lp.height = mNavPill.getHeight() > 0 ? mNavPill.getHeight() : dp(64);
+        }
+        mNavSnapshot = new FrameLayout.LayoutParams(lp);
+    }
+
+    /** 收缩：目录管理页用。从当前状态动画过渡到左下 56dp 圆球。 */
     private void collapseNavPillToOrb() {
         if (mNavPill == null) {
             return;
         }
-        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-        mNavPill.animate().cancel();
-        mNavPill.animate()
-                .setInterpolator(Motion.EMPHASIZED)
-                .setDuration(280)
-                .withLayer()
-                .start();
-        // 关键：改 layoutParams 尺寸（不是 scale），内容比例保持不变
-        lp.width = dp(56);
-        lp.height = dp(56);
-        lp.gravity = Gravity.BOTTOM | Gravity.START;
-        lp.leftMargin = dp(16);
-        lp.bottomMargin = Math.max(mInsetBottom, dp(10));
-        mNavPill.setLayoutParams(lp);
+        if (mNavSnapshot == null) {
+            snapshotNavPill();
+        }
+        final FrameLayout.LayoutParams from = new FrameLayout.LayoutParams(mNavSnapshot);
+        final FrameLayout.LayoutParams to = new FrameLayout.LayoutParams(
+                dp(56), dp(56));
+        to.gravity = Gravity.BOTTOM | Gravity.START;
+        to.leftMargin = dp(16);
+        to.bottomMargin = Math.max(mInsetBottom, dp(10));
+
+        // 终态立即应用（gravity 无法插值，先切过去，位置用动画补）
+        mNavPill.setLayoutParams(to);
+
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(320);
+        va.setInterpolator(Motion.EMPHASIZED);
+        va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                float t = (Float) a.getAnimatedValue();
+                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+                // 尺寸：从 from 渐变到 56dp；gravity 切换后 x 位置由 leftMargin 插值
+                p.width = (int) (from.width + (to.width - from.width) * t);
+                p.height = (int) (from.height + (to.height - from.height) * t);
+                // 水平位置：居中 → 左边 16dp
+                float fromCx = from.gravity == (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)
+                        ? (getResources().getDisplayMetrics().widthPixels / 2f - from.width / 2f)
+                        : from.leftMargin;
+                float toCx = to.leftMargin;
+                p.leftMargin = (int) (fromCx + (toCx - fromCx) * t);
+                mNavPill.setLayoutParams(p);
+            }
+        });
+        va.start();
+
         if (mOrbClickListener == null) {
             mOrbClickListener = new View.OnClickListener() {
                 @Override
@@ -635,26 +671,55 @@ public class MainActivity extends Activity {
 
     private View.OnClickListener mOrbClickListener;
 
-    /** 展开：还原为居中完整胶囊（点圆球或切到其它页）。 */
+    /** 展开：从圆球动画过渡回居中胶囊。 */
     private void expandNavPill() {
         if (mNavPill == null) {
             return;
         }
-        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-        mNavPill.animate().cancel();
-        mNavPill.animate()
-                .setInterpolator(Motion.EMPHASIZED)
-                .setDuration(280)
-                .withLayer()
-                .start();
-        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        lp.leftMargin = 0;
-        lp.bottomMargin = Math.max(mInsetBottom, dp(14));
-        mNavPill.setLayoutParams(lp);
+        final FrameLayout.LayoutParams from = new FrameLayout.LayoutParams(
+                (FrameLayout.LayoutParams) mNavPill.getLayoutParams());
+        final FrameLayout.LayoutParams to = mNavSnapshot != null
+                ? new FrameLayout.LayoutParams(mNavSnapshot)
+                : new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        to.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        to.leftMargin = 0;
+        to.bottomMargin = Math.max(mInsetBottom, dp(14));
+
+        mNavPill.setLayoutParams(to);
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(320);
+        va.setInterpolator(Motion.EMPHASIZED);
+        va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                float t = (Float) a.getAnimatedValue();
+                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+                float fromCx = from.leftMargin;
+                float toCx = getResources().getDisplayMetrics().widthPixels / 2f
+                        - p.width / 2f;
+                p.leftMargin = (int) (fromCx + (toCx - fromCx) * t);
+                p.width = (int) (from.width + (to.width - from.width) * t);
+                p.height = (int) (from.height + (to.height - from.height) * t);
+                mNavPill.setLayoutParams(p);
+            }
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator a) {
+                // 恢复 WRAP_CONTENT 让内容自适应
+                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+                p.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                p.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                mNavPill.setLayoutParams(p);
+            }
+        });
+        va.start();
         mNavPill.setOnClickListener(null);
     }
+
+
 
     private void animateNavPillForTabLegacy(int tab) {
         if (mNavPill == null || !(mNavPill.getLayoutParams() instanceof FrameLayout.LayoutParams)) {

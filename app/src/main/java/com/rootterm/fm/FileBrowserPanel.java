@@ -3258,7 +3258,6 @@ public class FileBrowserPanel extends LinearLayout {
         return new String[][]{
                 {"本应用数据", "/data/user/0/" + pkg},
                 {"Android/data", "/storage/emulated/0/Android/data/" + pkg},
-                {"ADB", "/data/adb"},
                 {"下载", "/sdcard/Download"},
         };
     }
