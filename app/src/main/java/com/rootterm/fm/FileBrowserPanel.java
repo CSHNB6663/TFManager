@@ -249,7 +249,8 @@ public class FileBrowserPanel extends LinearLayout {
     /** 用户书签（持久化到 SharedPreferences 的 fb_bookmarks）。 */
     private final java.util.ArrayList<String> mBookmarks = new java.util.ArrayList<String>();
     private LinearLayout mBookmarkRow;
-    private boolean showHidden = false;
+    /** 是否显示以 . 开头的隐藏文件/目录（默认显示，持久化到偏好）。 */
+    private boolean showHidden = true;
     private int sortMode = SORT_NAME;
     private String pendingSelect = null;
 
@@ -386,6 +387,12 @@ public class FileBrowserPanel extends LinearLayout {
         header.addView(hs, new LinearLayout.LayoutParams(MATCH, WRAP));
         loadBookmarks();
         rebuildBookmarks();
+        // 隐藏文件开关持久化
+        try {
+            showHidden = getContext().getSharedPreferences("fb_prefs",
+                    android.content.Context.MODE_PRIVATE).getBoolean("show_hidden", true);
+        } catch (Throwable ignored) {
+        }
 
         // 第二行：统计（文件夹/文件/储存） + ROOT/USER 小字
         LinearLayout row3 = new LinearLayout(ctx);
@@ -2384,13 +2391,21 @@ public class FileBrowserPanel extends LinearLayout {
 
     private void toggleHidden() {
         showHidden = !showHidden;
+        try {
+            getContext().getSharedPreferences("fb_prefs",
+                    android.content.Context.MODE_PRIVATE).edit()
+                    .putBoolean("show_hidden", showHidden).apply();
+        } catch (Throwable ignored) {
+        }
         rebuildVisible();
         if (adapter != null) {
             adapter.notifyDataSetChanged();
         }
         updateStats();
         if (visible.isEmpty() && emptyView != null) {
-            emptyView.setText(showHidden ? "空目录" : "没有可见条目（隐藏文件已隐藏）");
+            emptyView.setText(showHidden
+                    ? "空目录（含隐藏文件）"
+                    : "没有可见条目 · 隐藏文件已隐藏，点 ⋮ → 显示隐藏文件");
             emptyView.setTextColor(F_DIM);
         }
         toast(showHidden ? "显示隐藏文件" : "隐藏隐藏文件");
