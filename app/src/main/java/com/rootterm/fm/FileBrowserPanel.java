@@ -1552,6 +1552,104 @@ public class FileBrowserPanel extends LinearLayout {
         return "";
     }
 
+    /**
+     * 一键安装：自动处理 .apk.N 后缀、坏文件检测、root 优先。
+     * 失败时才提示手动干预，不再让用户在多个入口间做选择。
+     */
+    private void smartInstall(final Entry e) {
+        toastLong("正在准备安装 " + e.name + " …");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                // 1) 体检：文件头
+                byte[] head = new byte[8];
+                int got = 0;
+                java.io.FileInputStream in = null;
+                try {
+                    in = new java.io.FileInputStream(e.path);
+                    got = in.read(head);
+                } catch (Throwable ignored) {
+                } finally {
+                    try {
+                        if (in != null) {
+                            in.close();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                boolean zip = got >= 4 && head[0] == 'P' && head[1] == 'K'
+                        && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
+                boolean html = got >= 1 && head[0] == '<';
+                if (html || !zip) {
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            showTextDialog("无法安装",
+                                    (html ? "这是网页错误页，不是安装包。\n"
+                                            + "下载被拦截或链接失效，请重新下载。"
+                                            : "文件头不是 ZIP，可能是下载不完整的残缺文件。\n"
+                                            + "请重新下载。"));
+                        }
+                    });
+                    return;
+                }
+
+                // 2) root 可用 → pm install（自动处理后缀与降级）
+                if (Shell.isRoot()) {
+                    StringBuilder out = new StringBuilder();
+                    String path = e.path;
+                    if (!e.name.toLowerCase(Locale.US).endsWith(".apk")) {
+                        String tmp = "/data/local/tmp/rootterm-install.apk";
+                        Shell.execSyncCode("cp -f " + Shell.quote(e.path) + " " + tmp
+                                + " && chmod 644 " + tmp, 60000, out);
+                        path = tmp;
+                        out.setLength(0);
+                    }
+                    String q = Shell.quote(path);
+                    String[] tries = {
+                            "pm install -r " + q,
+                            "pm install -r -d " + q,
+                            "pm install -r -d --user 0 " + q,
+                    };
+                    String all = "";
+                    int code = -1;
+                    for (String cmd : tries) {
+                        out.setLength(0);
+                        code = Shell.execSyncCode(cmd, 180000, out);
+                        all += "$ " + cmd + "\n" + out + "\n";
+                        if (containsIgnoreCase(out.toString(), "Success")) {
+                            final String name = e.name;
+                            postUi(new Runnable() {
+                                @Override
+                                public void run() {
+                                    toastLong("安装成功：" + name);
+                                }
+                            });
+                            return;
+                        }
+                        if (containsIgnoreCase(out.toString(), "UPDATE_INCOMPATIBLE")
+                                || containsIgnoreCase(out.toString(), "INSTALL_PARSE_FAILED")) {
+                            break;
+                        }
+                    }
+                    final String fo = all;
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            showTextDialog("root 安装失败", fo
+                                    + "\n—— 可能原因 ——\n" + installHint(fo)
+                                    + "\n\n可尝试：系统安装器安装");
+                        }
+                    });
+                    return;
+                }
+
+                // 3) 无 root → 复制成 .apk 后走系统安装器
+                installAsApk(e);
+            }
+        }, "smart-install").start();
+    }
+
     /** 用系统安装器打开已就绪的 APK 文件（无需 root）。 */
     private void installFile(final java.io.File apk, String note) {
         try {
@@ -1570,19 +1668,15 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     private void apkMenu(final Entry e) {
-        String[] items = {"安装包体检", "复制为 .apk 并安装", "以 root 安装（pm install）", "查看属性", "复制路径"};
+        String[] items = {"安装", "查看属性", "复制路径"};
         menu(e.name, items, new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int which) {
                 if (which == 0) {
-                    inspectApk(e);
+                    smartInstall(e);
                 } else if (which == 1) {
-                    installAsApk(e);
-                } else if (which == 2) {
-                    installApk(e);
-                } else if (which == 3) {
                     showProps(e);
-                } else if (which == 4) {
+                } else if (which == 2) {
                     copyPath(e.path);
                 }
             }
