@@ -620,48 +620,52 @@ public class MainActivity extends Activity {
 
     /** 收缩动画的起始快照（进入目录管理页时记录）。 */
     private FrameLayout.LayoutParams mNavSnapshot;
+    private boolean mNavSnapshotValid;
 
-    /** 记录居中胶囊时的布局参数（用于还原与动画起点）。 */
+    /** 记录完整胶囊的真实几何（measure 取准宽高）。 */
     private void snapshotNavPill() {
         if (mNavPill == null) {
             return;
         }
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-        mNavSnapshot = new FrameLayout.LayoutParams(lp);
-        // 用当前实际位置估算宽高（WRAP_CONTENT 时取真实测量值）
-        if (lp.width == ViewGroup.LayoutParams.WRAP_CONTENT) {
-            lp.width = mNavPill.getWidth() > 0 ? mNavPill.getWidth() : dp(260);
+        mNavPill.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(
+                        getResources().getDisplayMetrics().widthPixels,
+                        android.view.View.MeasureSpec.UNSPECIFIED),
+                android.view.View.MeasureSpec.makeMeasureSpec(0,
+                        android.view.View.MeasureSpec.UNSPECIFIED));
+        int w = mNavPill.getMeasuredWidth();
+        int h = mNavPill.getMeasuredHeight();
+        if (w <= 0) {
+            w = dp(260);
         }
-        if (lp.height == ViewGroup.LayoutParams.WRAP_CONTENT) {
-            lp.height = mNavPill.getHeight() > 0 ? mNavPill.getHeight() : dp(64);
+        if (h <= 0) {
+            h = dp(64);
         }
-        mNavSnapshot = new FrameLayout.LayoutParams(lp);
+        mNavSnapshot = new FrameLayout.LayoutParams(w, h);
+        mNavSnapshot.gravity = Gravity.BOTTOM | Gravity.START;
+        mNavSnapshot.leftMargin = (getResources().getDisplayMetrics().widthPixels - w) / 2;
+        mNavSnapshot.bottomMargin = Math.max(mInsetBottom, dp(14));
+        mNavSnapshotValid = true;
     }
 
-    /** 收缩：目录管理页用。从当前居中胶囊平滑缩小+平移到左下圆球。 */
+    /** 收缩：从快照几何动画过渡到左下 56dp 圆球，终态钉死。 */
     private void collapseNavPillToOrb() {
         if (mNavPill == null) {
             return;
         }
-        // 记录当前真实几何（居中状态）
-        final int screenW = getResources().getDisplayMetrics().widthPixels;
-        final float fromW = mNavPill.getWidth() > 0 ? mNavPill.getWidth() : dp(260);
-        final float fromH = mNavPill.getHeight() > 0 ? mNavPill.getHeight() : dp(64);
-        final float fromLeft = (screenW - fromW) / 2f;
-        final float fromBottom = Math.max(mInsetBottom, dp(14));
+        if (!mNavSnapshotValid) {
+            snapshotNavPill();
+        }
+        final FrameLayout.LayoutParams from = new FrameLayout.LayoutParams(mNavSnapshot);
+        final int orb = dp(56);
+        final int toLeft = dp(16);
+        final int toBottom = Math.max(mInsetBottom, dp(10));
 
-        final float toW = dp(56);
-        final float toH = dp(56);
-        final float toLeft = dp(16);
-        final float toBottom = Math.max(mInsetBottom, dp(10));
-
-        // 固定尺寸（动画期间不再让容器自适应）
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-        lp.gravity = Gravity.NO_GRAVITY;          // 全程用 left/top 绝对定位，避免 gravity 瞬移
-        lp.width = (int) fromW;
-        lp.height = (int) fromH;
-        lp.leftMargin = (int) fromLeft;
-        lp.bottomMargin = (int) fromBottom;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                from.width, from.height);
+        lp.gravity = Gravity.BOTTOM | Gravity.START;
+        lp.leftMargin = from.leftMargin;
+        lp.bottomMargin = from.bottomMargin;
         mNavPill.setLayoutParams(lp);
 
         ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
@@ -672,19 +676,25 @@ public class MainActivity extends Activity {
             public void onAnimationUpdate(ValueAnimator a) {
                 float t = (Float) a.getAnimatedValue();
                 FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-                float w = fromW + (toW - fromW) * t;
-                float h = fromH + (toH - fromH) * t;
-                float left = fromLeft + (toLeft - fromLeft) * t;
-                float bottom = fromBottom + (toBottom - fromBottom) * t;
-                p.width = (int) w;
-                p.height = (int) h;
-                p.leftMargin = (int) left;
-                p.bottomMargin = (int) bottom;
+                p.width = Math.round(from.width + (orb - from.width) * t);
+                p.height = Math.round(from.height + (orb - from.height) * t);
+                p.leftMargin = Math.round(from.leftMargin + (toLeft - from.leftMargin) * t);
+                p.bottomMargin = Math.round(from.bottomMargin + (toBottom - from.bottomMargin) * t);
+                mNavPill.setLayoutParams(p);
+            }
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator a) {
+                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+                p.width = orb;
+                p.height = orb;
+                p.leftMargin = toLeft;
+                p.bottomMargin = toBottom;
                 mNavPill.setLayoutParams(p);
             }
         });
         va.start();
-
         if (mOrbClickListener == null) {
             mOrbClickListener = new View.OnClickListener() {
                 @Override
@@ -698,27 +708,17 @@ public class MainActivity extends Activity {
 
     private View.OnClickListener mOrbClickListener;
 
-    /** 展开：从左下圆球平滑放大+平移回居中胶囊。 */
+    /** 展开：从圆球动画过渡回快照几何，终态钉死（不 relayout，不跳）。 */
     private void expandNavPill() {
         if (mNavPill == null) {
             return;
         }
-        final int screenW = getResources().getDisplayMetrics().widthPixels;
+        if (!mNavSnapshotValid) {
+            snapshotNavPill();
+        }
         FrameLayout.LayoutParams cur = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-        final float fromW = cur.width > 0 ? cur.width : dp(56);
-        final float fromH = cur.height > 0 ? cur.height : dp(56);
-        final float fromLeft = cur.leftMargin;
-        final float fromBottom = cur.bottomMargin;
-
-        // 目标宽：按内容估回（约 260dp），居中
-        final float toW = dp(260);
-        final float toH = dp(64);
-        final float toLeft = (screenW - toW) / 2f;
-        final float toBottom = Math.max(mInsetBottom, dp(14));
-
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-        lp.gravity = Gravity.NO_GRAVITY;
-        mNavPill.setLayoutParams(lp);
+        final FrameLayout.LayoutParams from = new FrameLayout.LayoutParams(cur);
+        final FrameLayout.LayoutParams to = new FrameLayout.LayoutParams(mNavSnapshot);
 
         ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
         va.setDuration(340);
@@ -728,22 +728,28 @@ public class MainActivity extends Activity {
             public void onAnimationUpdate(ValueAnimator a) {
                 float t = (Float) a.getAnimatedValue();
                 FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
-                p.width = (int) (fromW + (toW - fromW) * t);
-                p.height = (int) (fromH + (toH - fromH) * t);
-                p.leftMargin = (int) (fromLeft + (toLeft - fromLeft) * t);
-                p.bottomMargin = (int) (fromBottom + (toBottom - fromBottom) * t);
+                p.width = Math.round(from.width + (to.width - from.width) * t);
+                p.height = Math.round(from.height + (to.height - from.height) * t);
+                p.leftMargin = Math.round(from.leftMargin + (to.leftMargin - from.leftMargin) * t);
+                p.bottomMargin = Math.round(from.bottomMargin + (to.bottomMargin - from.bottomMargin) * t);
                 mNavPill.setLayoutParams(p);
             }
         });
         va.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator a) {
-                // 保持绝对定位终态，不做二次 relayout（会跳一下）
+                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+                p.width = to.width;
+                p.height = to.height;
+                p.leftMargin = to.leftMargin;
+                p.bottomMargin = to.bottomMargin;
+                mNavPill.setLayoutParams(p);
             }
         });
         va.start();
         mNavPill.setOnClickListener(null);
     }
+
 
     private void toastLong(String msg) {
         try {
