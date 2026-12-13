@@ -1524,6 +1524,34 @@ public class FileBrowserPanel extends LinearLayout {
         }, "apk-copy").start();
     }
 
+    /** 把 pm 输出翻译成能看懂的提示。 */
+    private static String installHint(String out) {
+        if (out == null) {
+            return "";
+        }
+        String o = out.toUpperCase(Locale.US);
+        if (o.contains("USER_RESTRICTED")) {
+            return "系统限制通过 root 侧载。请到 设置 → 开发者选项 打开「USB 安装」/「允许安装未知来源」，\n"
+                    + "或临时关闭 MIUI 优化后重试。";
+        }
+        if (o.contains("UPDATE_INCOMPATIBLE")) {
+            return "已装的同名应用签名不同，无法覆盖。需要先卸载旧版（会清数据）再装。";
+        }
+        if (o.contains("VERSION_DOWNGRADE")) {
+            return "版本号低于已装版本。已自动带 -d 尝试，仍失败说明系统禁用了降级安装。";
+        }
+        if (o.contains("INSUFFICIENT_STORAGE")) {
+            return "存储空间不足。";
+        }
+        if (o.contains("NO_CERTIFICATES") || o.contains("PARSE_FAILED")) {
+            return "安装包结构异常或未签名，可能是下载不完整。";
+        }
+        if (o.contains("INSTALL_FAILED_INVALID_APK")) {
+            return "文件本身不是有效 APK，或已损坏。";
+        }
+        return "";
+    }
+
     /** 用系统安装器打开已就绪的 APK 文件（无需 root）。 */
     private void installFile(final java.io.File apk, String note) {
         try {
@@ -1604,18 +1632,41 @@ public class FileBrowserPanel extends LinearLayout {
                     out.setLength(0);
                 }
 
-                int code = Shell.execSyncCode("pm install -r " + Shell.quote(path), 180000, out);
-                String o1 = out.toString();
-                // 版本降级（装旧版）会被拒绝，用户明确要覆盖时再带 -d 重试一次
-                if (!containsIgnoreCase(o1, "Success") && containsIgnoreCase(o1, "DOWNGRADE")) {
+                // 逐级降级尝试：不同 ROM / 状态对参数的接受程度不一样，
+                // 常见 255 失败换一种方式就能过
+                String q = Shell.quote(path);
+                String[] tries = {
+                        "pm install -r " + q,
+                        "pm install -r -d " + q,
+                        "pm install -r -d --user 0 " + q,
+                        "pm install -r -d -g -t " + q,
+                        "cmd package install -r -d " + q,
+                        "pm install -r -i com.android.vending " + q,
+                };
+                StringBuilder all = new StringBuilder();
+                int code = -1;
+                String o1 = "";
+                for (String cmd : tries) {
                     out.setLength(0);
-                    code = Shell.execSyncCode("pm install -r -d " + Shell.quote(path),
-                            180000, out);
+                    code = Shell.execSyncCode(cmd, 180000, out);
                     o1 = out.toString();
-                    AppLog.log("APK", "降级安装重试");
+                    all.append("$ ").append(cmd).append('\n').append(o1).append('\n');
+                    if (containsIgnoreCase(o1, "Success")) {
+                        AppLog.log("APK", "安装成功：" + cmd);
+                        break;
+                    }
+                    AppLog.log("APK", "安装失败：" + cmd + " → " + safeLine(o1, code));
+                    // 签名不一致 / 包冲突这类换参数也没用，直接停
+                    if (containsIgnoreCase(o1, "UPDATE_INCOMPATIBLE")
+                            || containsIgnoreCase(o1, "INSTALL_FAILED_INVALID_APK")
+                            || containsIgnoreCase(o1, "INSTALL_PARSE_FAILED")) {
+                        break;
+                    }
                 }
+                o1 = all.toString();
                 final int fc = code;
-                final String fo = o1;
+                final String hint = installHint(o1);
+                final String fo = o1 + (hint.isEmpty() ? "" : "\n—— 可能原因 ——\n" + hint);
                 postUi(new Runnable() {
                     @Override
                     public void run() {

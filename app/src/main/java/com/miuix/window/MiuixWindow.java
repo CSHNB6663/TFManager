@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -53,13 +54,17 @@ public final class MiuixWindow {
     // ------------------------------------------------------------ 桌面标题栏
 
     /** 桌面式玻璃标题栏：标题 + 三枚玻璃窗口按钮（回调为 null 时隐藏对应按钮）。 */
-    public static MiuixGlass captionBar(Context c, String title,
+    public static FrameLayout captionBar(Context c, String title,
                                          final OnCaptionAction onMinimize,
                                          final OnCaptionAction onMaximize,
                                          final OnCaptionAction onClose) {
-        MiuixGlass bar = MiuixGlass.pill(c);
-        bar.radiusDp(18);
-        bar.paddingDp(12, 8, 10, 8);
+        FrameLayout bar = new FrameLayout(c);
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor(0xFFF2F3F5);
+        barBg.setCornerRadius(MiuixTheme.dp(c, 18f));
+        bar.setBackground(barBg);
+        bar.setPadding(MiuixTheme.dp(c, 12), MiuixTheme.dp(c, 8),
+                MiuixTheme.dp(c, 10), MiuixTheme.dp(c, 8));
         bar.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -71,11 +76,15 @@ public final class MiuixWindow {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        MiuixGlass dot = MiuixGlassIcons.clearTile(c, 0,
-                MiuixTheme.primary(), 22, 12);
+        View dot = new View(c);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(MiuixTheme.primary());
+        dot.setBackground(dotBg);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                MiuixTheme.dp(c, 22), MiuixTheme.dp(c, 22));
+                MiuixTheme.dp(c, 10), MiuixTheme.dp(c, 10));
         dlp.rightMargin = MiuixTheme.dp(c, 10);
+        dlp.leftMargin = MiuixTheme.dp(c, 2);
         row.addView(dot, dlp);
 
         TextView tv = new TextView(c);
@@ -101,22 +110,21 @@ public final class MiuixWindow {
 
     private static View captionButton(Context c, String symbol,
                                       final OnCaptionAction action) {
-        MiuixGlass b = MiuixGlass.pill(c);
-        b.radiusDp(13);
-        b.specular(true);
-        b.setLayoutParams(new LinearLayout.LayoutParams(
-                MiuixTheme.dp(c, 30), MiuixTheme.dp(c, 26)));
-        ((LinearLayout.LayoutParams) b.getLayoutParams()).leftMargin =
-                MiuixTheme.dp(c, 6);
-
         TextView t = new TextView(c);
         t.setText(symbol);
         t.setTextSize(12f);
         t.setTextColor(MiuixTheme.onSurface());
         t.setGravity(Gravity.CENTER);
-        b.addView(t, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        GradientDrawable tbg = new GradientDrawable();
+        tbg.setColor(0xFFFFFFFF);
+        tbg.setCornerRadius(MiuixTheme.dp(c, 13f));
+        tbg.setStroke(Math.max(1, MiuixTheme.dp(c, 1f)), 0x1A000000);
+        t.setBackground(tbg);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                MiuixTheme.dp(c, 30), MiuixTheme.dp(c, 26));
+        tlp.leftMargin = MiuixTheme.dp(c, 6);
+        t.setLayoutParams(tlp);
+        View b = t;
         b.setClickable(true);
         b.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -222,23 +230,26 @@ public final class MiuixWindow {
             final Dialog d = new Dialog(ctx);
             d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-            // 整块液态玻璃窗口
-            final MiuixGlass glass = new MiuixGlass(ctx);
-            MiuixMaterial wm = MiuixMaterial.preset(ctx, MiuixMaterial.Preset.LIQUID);
-            wm.tintTop = 0xEEFFFFFF;
-            wm.tintBottom = 0xDCEBFFFF;
-            wm.radiusDp = 26f;
-            glass.material(wm);
-            glass.paddingDp(20, 18, 20, 14);
+            // 纯白卡片：不做液态玻璃（折射/镜面），渲染更省也更干净
+            final FrameLayout card = new FrameLayout(ctx);
+            GradientDrawable cardBg = new GradientDrawable();
+            cardBg.setColor(0xFFFFFFFF);
+            cardBg.setCornerRadius(MiuixTheme.dp(ctx, 24f));
+            cardBg.setStroke(Math.max(1, MiuixTheme.dp(ctx, 1f)), 0x14000000);
+            card.setBackground(cardBg);
+            card.setPadding(MiuixTheme.dp(ctx, 20), MiuixTheme.dp(ctx, 18),
+                    MiuixTheme.dp(ctx, 20), MiuixTheme.dp(ctx, 14));
+            card.setElevation(MiuixTheme.dp(ctx, 16f));
+            card.setClipToOutline(true);
 
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
-            glass.addView(col, new FrameLayout.LayoutParams(
+            card.addView(col, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
 
             if (captionBar) {
-                MiuixGlass bar = MiuixWindow.captionBar(ctx, title, null, null,
+                FrameLayout bar = MiuixWindow.captionBar(ctx, title, null, null,
                         new OnCaptionAction() {
                             @Override
                             public void onClick() {
@@ -336,7 +347,7 @@ public final class MiuixWindow {
                 }, d));
             }
 
-            d.setContentView(glass);
+            d.setContentView(card);
             d.setCanceledOnTouchOutside(cancelable);
             d.setCancelable(cancelable);
 
@@ -353,49 +364,43 @@ public final class MiuixWindow {
             }
 
             d.show();
-            // 澎湃风格出现动画：0.92 → 1.0 弹性放大 + 淡入 + 轻微上浮
-            com.rootterm.fm.Motion.dialogEnter(glass);
-            if (ctx instanceof Activity) {
-                glass.captureBackdrop(((Activity) ctx).getWindow().getDecorView());
-            }
+            // 出现动画：纯白卡片同样走统一的入场动效
+            com.rootterm.fm.Motion.dialogEnter(card);
             return d;
         }
 
-        /** 玻璃胶囊按钮：主按钮强调色玻璃，次按钮清透玻璃。 */
+        /** 纯色圆角按钮：主按钮实心强调色，次按钮浅灰底。 */
         private View button(String text, boolean primary, final OnAction a,
                             final Dialog dlg) {
-            MiuixGlass g = MiuixGlass.pill(ctx);
-            MiuixMaterial bm = MiuixMaterial.preset(ctx,
-                    primary ? MiuixMaterial.Preset.ACCENT : MiuixMaterial.Preset.CLEAR);
-            bm.radiusDp = 14f;
-            g.material(bm);
-            g.paddingDp(16, 9, 16, 9);
-
             TextView b = new TextView(ctx);
             b.setText(text);
             b.setTextSize(14f);
             b.setGravity(Gravity.CENTER);
-            b.setTextColor(primary ? MiuixTheme.onPrimary() : MiuixTheme.onSurface());
+            b.setTextColor(primary ? 0xFFFFFFFF : MiuixTheme.onSurface());
             if (primary) {
                 b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             }
-            g.addView(b, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(primary ? MiuixTheme.primary() : 0xFFF2F3F5);
+            bg.setCornerRadius(MiuixTheme.dp(ctx, 14f));
+            b.setBackground(bg);
+            int ph = MiuixTheme.dp(ctx, 16);
+            int pv = MiuixTheme.dp(ctx, 9);
+            b.setPadding(ph, pv, ph, pv);
+            b.setClickable(true);
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = MiuixTheme.dp(ctx, 8);
-            g.setLayoutParams(lp);
-            g.setClickable(true);
-            g.setOnClickListener(new View.OnClickListener() {
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     a.onClick(dlg);
                 }
             });
-            return g;
+            return b;
         }
     }
 }
