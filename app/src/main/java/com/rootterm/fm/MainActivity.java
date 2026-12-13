@@ -588,7 +588,75 @@ public class MainActivity extends Activity {
      * 目录管理页：底栏胶囊移动到左下角并缩小成圆形球（只显示图标），
      * 让出整条底部空间给文件列表；离开该页时还原为居中胶囊。
      */
+    /** 目录管理页时底栏是否处于「圆球」收缩态。 */
+    private boolean mNavPillCollapsed;
+
     private void animateNavPillForTab(int tab) {
+        if (mNavPill == null || !(mNavPill.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        mNavPillCollapsed = tab == TAB_FILES;
+        if (mNavPillCollapsed) {
+            collapseNavPillToOrb();
+        } else {
+            expandNavPill();
+        }
+    }
+
+    /** 收缩：目录管理页用。 */
+    private void collapseNavPillToOrb() {
+        if (mNavPill == null) {
+            return;
+        }
+        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+        mNavPill.animate().cancel();
+        mNavPill.animate()
+                .scaleX(0.42f).scaleY(0.42f)
+                .x(dp(40f)).y(dp(4f))
+                .setInterpolator(Motion.EMPHASIZED)
+                .setDuration(280)
+                .withLayer()
+                .start();
+        lp.gravity = Gravity.BOTTOM | Gravity.START;
+        lp.leftMargin = dp(16);
+        lp.bottomMargin = Math.max(mInsetBottom, dp(8));
+        mNavPill.setLayoutParams(lp);
+        if (mOrbClickListener == null) {
+            mOrbClickListener = new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    expandNavPill();
+                }
+            };
+        }
+        mNavPill.setOnClickListener(mOrbClickListener);
+    }
+
+    private View.OnClickListener mOrbClickListener;
+
+    /** 展开：还原为居中完整胶囊（点圆球或切到其它页）。 */
+    private void expandNavPill() {
+        if (mNavPill == null) {
+            return;
+        }
+        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mNavPill.getLayoutParams();
+        mNavPill.animate().cancel();
+        mNavPill.animate()
+                .scaleX(1f).scaleY(1f)
+                .setInterpolator(Motion.EMPHASIZED)
+                .setDuration(280)
+                .withLayer()
+                .start();
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.leftMargin = 0;
+        lp.bottomMargin = Math.max(mInsetBottom, dp(14));
+        mNavPill.setLayoutParams(lp);
+        // 恢复标签切换点击（item 自己的点击会覆盖它，这里只需清掉 orb 行为）
+        mNavPill.setOnClickListener(null);
+        mNavPillCollapsed = false;
+    }
+
+    private void animateNavPillForTabLegacy(int tab) {
         if (mNavPill == null || !(mNavPill.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
             return;
         }
