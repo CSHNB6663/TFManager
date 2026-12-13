@@ -3132,108 +3132,178 @@ public class FileBrowserPanel extends LinearLayout {
     }
 
     /** 批量操作条：底部浮层，显示选中数与操作按钮。 */
+    /** 左侧圆形悬浮按钮：点击展开批量操作菜单（不遮挡底部导航）。 */
+    private FrameLayout mBatchFab;
+
     private void showBatchBar(boolean on) {
         final ViewGroup host = (ViewGroup) (getParent() == null ? null : getParent().getParent());
         if (host == null) {
             return;
         }
         if (!on) {
-            if (mBatchBar != null && mBatchBar.getParent() != null) {
-                ((ViewGroup) mBatchBar.getParent()).removeView(mBatchBar);
+            if (mBatchFab != null && mBatchFab.getParent() != null) {
+                ((ViewGroup) mBatchFab.getParent()).removeView(mBatchFab);
             }
             return;
         }
-        if (mBatchBar == null) {
-            mBatchBar = buildBatchBar();
+        if (mBatchFab == null) {
+            mBatchFab = buildBatchFab();
         }
-        if (mBatchBar.getParent() == null) {
-            host.addView(mBatchBar, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM));
+        if (mBatchFab.getParent() == null) {
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                    dpI(52), dpI(52), Gravity.BOTTOM | Gravity.START);
+            flp.leftMargin = dpI(16);
+            flp.bottomMargin = dpI(24);
+            host.addView(mBatchFab, flp);
         }
-        mBatchBar.setVisibility(View.VISIBLE);
-        mBatchBar.bringToFront();
-        // 刷新计数
-        TextView cnt = mBatchBar.findViewById(0x5E1EC7);
+        mBatchFab.setVisibility(View.VISIBLE);
+        mBatchFab.bringToFront();
+        // 计数变化时更新角标
+        TextView cnt = mBatchFab.findViewWithTag("batch_count");
         if (cnt != null) {
-            cnt.setText("已选 " + mSelected.size() + " 项");
+            cnt.setText(String.valueOf(mSelected.size()));
         }
     }
 
-    private LinearLayout buildBatchBar() {
+    /** 圆形 FAB：蓝底白字显示选中数量。 */
+    private FrameLayout buildBatchFab() {
         Context c = getContext();
-        LinearLayout bar = new LinearLayout(c);
-        bar.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout fab = new FrameLayout(c);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFFFFFF);
-        g.setCornerRadius(dpI(16));
-        g.setStroke(Math.max(1, dpI(1)), 0x1A000000);
-        bar.setBackground(g);
-        bar.setElevation(dpI(8));
-        bar.setPadding(dpI(16), dpI(10), dpI(16), dpI(10));
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(F_ACCENT);
+        g.setStroke(Math.max(1, dpI(2)), 0xFFFFFFFF);
+        fab.setBackground(g);
+        fab.setElevation(dpI(10));
+        fab.setClickable(true);
 
-        TextView cnt = UiConfig.text(c, "已选 0 项", 12.5f, F_ACCENT);
+        TextView cnt = UiConfig.text(c, "0", 16f, 0xFFFFFFFF);
+        cnt.setTag("batch_count");
         cnt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        cnt.setId(0x5E1EC7);
-        bar.addView(cnt);
+        cnt.setGravity(Gravity.CENTER);
+        fab.addView(cnt, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-
-        row.addView(batchBtn(c, "全选", new View.OnClickListener() {
+        fab.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                selectAllVisible();
+                showBatchMenu();
             }
-        }));
-        row.addView(batchBtn(c, "删除", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                batchDelete();
-            }
-        }));
-        row.addView(batchBtn(c, "复制", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                batchClip(false);
-            }
-        }));
-        row.addView(batchBtn(c, "剪切", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                batchClip(true);
-            }
-        }));
-        row.addView(batchBtn(c, "完成", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setSelectMode(false);
-            }
-        }));
-
-        bar.addView(row);
-        return bar;
+        });
+        return fab;
     }
 
-    private View batchBtn(Context c, String label, View.OnClickListener l) {
-        TextView b = UiConfig.text(c, label, 13f,
-                "删除".equals(label) ? 0xFFE8481F : F_ACCENT);
-        b.setGravity(Gravity.CENTER);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor("删除".equals(label) ? 0x14E8481F : 0x143482FF);
-        g.setCornerRadius(dpI(12));
-        b.setBackground(g);
-        b.setPadding(dpI(14), dpI(8), dpI(14), dpI(8));
-        b.setClickable(true);
-        b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        lp.rightMargin = dpI(8);
-        b.setLayoutParams(lp);
-        return b;
+    /** 批量操作菜单（卡片式，与文件菜单同风格）。 */
+    private void showBatchMenu() {
+        if (act == null) {
+            return;
+        }
+        final android.app.Dialog d = new android.app.Dialog(act);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        Context c = act;
+
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(menuDp(24));
+        col.setBackground(bg);
+        col.setPadding(menuDp(24), menuDp(20), menuDp(24), menuDp(12));
+        col.setClipToOutline(true);
+
+        TextView t = UiConfig.text(c, "批量操作 · 已选 " + mSelected.size() + " 项",
+                16f, 0xFF111111);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        col.addView(t);
+
+        View line = new View(c);
+        line.setBackgroundColor(0x14000000);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1));
+        llp.topMargin = menuDp(12);
+        col.addView(line, llp);
+
+        String[] opts = {"全选当前目录", "反选", "复制", "剪切", "删除", "退出多选"};
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            final String label = opts[i];
+            boolean danger = "删除".equals(label);
+            TextView row = UiConfig.text(c, label, 15f,
+                    danger ? 0xFFE8481F : 0xFF222222);
+            row.setPadding(0, menuDp(15), 0, menuDp(15));
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if ("全选当前目录".equals(label)) {
+                        selectAllVisible();
+                    } else if ("反选".equals(label)) {
+                        invertSelection();
+                    } else if ("复制".equals(label)) {
+                        batchClip(false);
+                    } else if ("剪切".equals(label)) {
+                        batchClip(true);
+                    } else if ("删除".equals(label)) {
+                        batchDelete();
+                    } else if ("退出多选".equals(label)) {
+                        setSelectMode(false);
+                    }
+                }
+            });
+            col.addView(row);
+            if (i < opts.length - 1) {
+                View l2 = new View(c);
+                l2.setBackgroundColor(0x0F000000);
+                col.addView(l2, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, menuDp(1)));
+            }
+        }
+
+        d.setContentView(col);
+        d.setCanceledOnTouchOutside(true);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = (int) (c.getResources().getDisplayMetrics().widthPixels * 0.82f);
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.30f;
+            w.setAttributes(lp);
+        }
+        com.rootterm.fm.Motion.dialogEnter(col);
+        d.show();
     }
 
-    /** 批量删除：确认后逐条 rm。 */
+    /** 反选。 */
+    private void invertSelection() {
+        java.util.ArrayList<String> now = new java.util.ArrayList<String>();
+        for (Entry e : visible) {
+            if (e == null || e.path == null || "..".equals(e.name)) {
+                continue;
+            }
+            now.add(e.path);
+        }
+        // 全选中 → 清空；否则补齐未选的
+        boolean allSelected = true;
+        for (String p2 : now) {
+            if (!mSelected.contains(p2)) {
+                allSelected = false;
+                break;
+            }
+        }
+        if (allSelected) {
+            mSelected.removeAll(now);
+        } else {
+            mSelected.addAll(now);
+        }
+        showBatchBar(true);
+        rebuildVisible();
+    }
+
     private void batchDelete() {
         if (mSelected.isEmpty()) {
             toast("未选择任何条目");

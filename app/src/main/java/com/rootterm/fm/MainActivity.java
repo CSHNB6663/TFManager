@@ -755,85 +755,61 @@ public class MainActivity extends Activity {
                 });
                 return;
             }
-            // content:// 路径：转存后定位
-            final android.net.Uri fUri = uri;
-            final String fname0 = name == null || name.isEmpty() ? "external_" + System.currentTimeMillis() : name;
-            toastLong("正在转存 " + fname0 + " …");
-            new Thread(new Runnable() {
+            // content://（QQ/微信等）：优先用真实路径定位；
+            // Android 5+ 的 content URI 不带真实路径时，从授权查询里拿不到父目录，
+            // 此时退回「复制到缓存 → 定位」单一路径，不再转存到公共目录
+            try {
+                String real = null;
+                android.database.Cursor cs = getContentResolver().query(uri,
+                        new String[]{android.provider.MediaStore.MediaColumns.DATA},
+                        null, null, null);
+                if (cs != null) {
+                    try {
+                        if (cs.moveToFirst()) {
+                            int ci = cs.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA);
+                            if (ci >= 0) {
+                                real = cs.getString(ci);
+                            }
+                        }
+                    } finally {
+                        cs.close();
+                    }
+                }
+                if (real != null && !real.isEmpty()) {
+                    java.io.File f = new java.io.File(real);
+                    final String dir = f.getParent();
+                    final String fn = f.getName();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                ensureFiles();
+                                if (mFiles != null) {
+                                    mFiles.activePane().revealExternalFile(dir, fn);
+                                }
+                                toastLong("已定位到 " + fn);
+                            } catch (Throwable t) {
+                                AppLog.log("VIEW", "定位失败", t);
+                            }
+                        }
+                    });
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+            // 拿不到真实路径：直接进文件管理，打开「最近定位」所在栏，让用户自己找
+            runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     try {
-                        java.io.File dir = new java.io.File("/sdcard/Download/QQ接收");
-                        if (!dir.exists() && !dir.mkdirs()) {
-                            throw new Exception("无法创建转存目录");
-                        }
-                        String safe = fname0.replaceAll("[\\\\/:*?\"<>|]", "_");
-                        java.io.File dst = new java.io.File(dir, safe);
-                        // 重名加序号，不覆盖
-                        int seq = 1;
-                        while (dst.exists()) {
-                            String b = safe;
-                            String ext = "";
-                            int dot = safe.lastIndexOf('.');
-                            if (dot > 0) {
-                                b = safe.substring(0, dot);
-                                ext = safe.substring(dot);
-                            }
-                            dst = new java.io.File(dir, b + "_" + seq + ext);
-                            seq++;
-                        }
-                        java.io.InputStream in = getContentResolver().openInputStream(fUri);
-                        if (in == null) {
-                            throw new Exception("无法读取该文件");
-                        }
-                        java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
-                        long total = 0;
-                        try {
-                            byte[] buf = new byte[65536];
-                            int r;
-                            while ((r = in.read(buf)) > 0) {
-                                out.write(buf, 0, r);
-                                total += r;
-                            }
-                        } finally {
-                            try {
-                                in.close();
-                            } catch (Throwable ignored) {
-                            }
-                            try {
-                                out.close();
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                        AppLog.log("VIEW", "转存完成 " + total + " 字节 → " + dst.getAbsolutePath());
-                        final String dirS = dir.getAbsolutePath();
-                        final String fnS = dst.getName();
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                try {
-                                    ensureFiles();
-                                    if (mFiles != null) {
-                                        mFiles.activePane().revealExternalFile(dirS, fnS);
-                                    }
-                                    toastLong("已转存并定位：" + fnS);
-                                } catch (Throwable t) {
-                                    AppLog.log("VIEW", "转存后定位失败", t);
-                                }
-                            }
-                        });
-                    } catch (final Throwable t) {
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                showTextDialog("转存失败", String.valueOf(t.getMessage())
-                                        + "\n\nQQ 的分享 URI 可能已失效，请直接在 QQ 的"
-                                        + " file_recv 目录里找，或重新发送。");
-                            }
-                        });
+                        ensureFiles();
+                        selectTab(1);
+                        toastLong("无法解析源路径，已打开文件管理，请在 QQ 的"
+                                + " file_recv 目录查找");
+                    } catch (Throwable ignored) {
                     }
                 }
-            }, "view-copy").start();
+            });
         } catch (Throwable t) {
             AppLog.log("VIEW", "处理外部打开失败", t);
         }
