@@ -258,6 +258,8 @@ public class FileBrowserPanel extends LinearLayout {
     /** 复制/剪切剪贴板：源绝对路径；sCut=true 表示剪切。双栏共享（static），实现栏间互拷。 */
     private static String sClip = null;
     private static boolean sCut = false;
+    /** 最近一次 ls 原始输出（诊断用）。 */
+    private static volatile String sLastRaw;
 
     /** 批量选择模式：选中的路径集合 + 是否多选激活。 */
     private final java.util.LinkedHashSet<String> mSelected =
@@ -565,16 +567,20 @@ public class FileBrowserPanel extends LinearLayout {
         if (sTimeStyle == null) {
             // 首次：探测 --time-style 支持情况（toybox 老版本不支持）
             out = safeExec("ls -la --time-style=+%Y-%m-%d_%H:%M " + q + " 2>&1", 20000);
+            sLastRaw = out;
             if (isUnsupportedOption(out)) {
                 sTimeStyle = Boolean.FALSE;
                 out = safeExec("ls -la " + q + " 2>&1", 20000);
+            sLastRaw = out;
             } else {
                 sTimeStyle = Boolean.TRUE;
             }
         } else if (sTimeStyle) {
             out = safeExec("ls -la --time-style=+%Y-%m-%d_%H:%M " + q + " 2>&1", 20000);
+            sLastRaw = out;
         } else {
             out = safeExec("ls -la " + q + " 2>&1", 20000);
+            sLastRaw = out;
         }
         if (containsIgnoreCase(out, "permission denied")) {
             res.denied = true;
