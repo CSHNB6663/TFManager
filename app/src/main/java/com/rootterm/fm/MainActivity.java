@@ -167,6 +167,7 @@ public class MainActivity extends Activity {
             }
         });
         registerBackCallback();
+        handleViewIntent(getIntent());
         // 安装包签名校验（防重打包）
         String signErr = SignCheck.verify(this);
         if (signErr != null) {
@@ -683,6 +684,204 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             AppLog.log("UI", "滚动磨砂监听挂载失败", t);
         }
+    }
+
+    // ------------------------------------------------------------ 外部「打开方式」
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleViewIntent(intent);
+    }
+
+    /**
+     * 其他 App 用「打开方式」把文件交给本应用时：
+     * APK（含 .apk.1 等任意后缀）→ 走智能安装；其它类型 → 提示不支持。
+     */
+    private void handleViewIntent(Intent it) {
+        if (it == null || !Intent.ACTION_VIEW.equals(it.getAction())) {
+            return;
+        }
+        try {
+            android.net.Uri uri = it.getData();
+            if (uri == null) {
+                return;
+            }
+            String name = null;
+            if ("file".equals(uri.getScheme())) {
+                name = new java.io.File(uri.getPath()).getName();
+            } else {
+                try {
+                    android.database.Cursor cs = getContentResolver().query(uri, null, null, null, null);
+                    if (cs != null) {
+                        try {
+                            int ci = cs.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                            if (ci >= 0 && cs.moveToFirst()) {
+                                name = cs.getString(ci);
+                            }
+                        } finally {
+                            cs.close();
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (name == null) {
+                    String p = uri.getLastPathSegment();
+                    if (p != null) {
+                        name = p.substring(p.lastIndexOf('/') + 1);
+                    }
+                }
+            }
+            final String fname = name == null ? "" : name.toLowerCase(java.util.Locale.US);
+            final boolean isApk = fname.endsWith(".apk")
+                    || fname.matches(".*\\.apk\\.\\d+$")
+                    || fname.endsWith(".apks") || fname.endsWith(".xapk");
+            final android.net.Uri fUri = uri;
+            if (isApk) {
+                toastLong("正在安装 " + (name == null ? "文件" : name) + " …");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        installFromUri(fUri, fname);
+                    }
+                }, "view-install").start();
+            } else {
+                toastLong("本应用只支持安装 APK，其它文件请用文件管理");
+            }
+        } catch (Throwable t) {
+            AppLog.log("VIEW", "处理外部打开失败", t);
+        }
+    }
+
+    /** 把 content:// 或 file:// 的 APK 复制到可读位置再走 smartInstall 流程。 */
+    private void installFromUri(final android.net.Uri uri, final String name) {
+        try {
+            java.io.File dir = new java.io.File(getFilesDir(), ApkProvider.DIR);
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new Exception("无法创建临时目录");
+            }
+            String base = name.endsWith(".apk") ? name
+                    : name.replaceAll("\\.apk\\.\\d+$", ".apk");
+            if (!base.endsWith(".apk")) {
+                base = base + ".apk";
+            }
+            java.io.File dst = new java.io.File(dir, base);
+            java.io.InputStream in = getContentResolver().openInputStream(uri);
+            if (in == null) {
+                throw new Exception("无法读取该文件");
+            }
+            java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
+            long total = 0;
+            try {
+                byte[] buf = new byte[65536];
+                int r;
+                while ((r = in.read(buf)) > 0) {
+                    out.write(buf, 0, r);
+                    total += r;
+                }
+            } finally {
+                try {
+                    in.close();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    out.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            AppLog.log("VIEW", "复制完成 " + total + " 字节 → " + dst.getName());
+
+            // 复用 pm install 逐级降级链（与文件管理 smartInstall 一致）
+            StringBuilder outS = new StringBuilder();
+            String q = Shell.quote(dst.getAbsolutePath());
+            String[] tries = {
+                    "pm install -r " + q,
+                    "pm install -r -d " + q,
+                    "pm install -r -d --user 0 " + q,
+            };
+            String all = "";
+            boolean ok = false;
+            for (String cmd : tries) {
+                outS.setLength(0);
+                int code = Shell.execSyncCode(cmd, 180000, outS);
+                all += "$ " + cmd + "\n" + outS + "\n";
+                if (containsIgnoreCaseIgnoreCase(outS.toString(), "Success")) {
+                    ok = true;
+                    break;
+                }
+                if (outS.toString().toUpperCase(java.util.Locale.US).contains("UPDATE_INCOMPATIBLE")
+                        || outS.toString().toUpperCase(java.util.Locale.US).contains("INSTALL_PARSE_FAILED")) {
+                    break;
+                }
+            }
+            final String fo = all;
+            final boolean fok = ok;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (fok) {
+                        toastLong("安装成功：" + name);
+                    } else {
+                        showTextDialog("安装失败 · " + name,
+                                fo + "\n—— 可能原因 ——\n" + installHintFromOutput(fo));
+                    }
+                }
+            });
+        } catch (final Throwable t) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    showTextDialog("安装失败", String.valueOf(t.getMessage()));
+                }
+            });
+        }
+    }
+
+    private void toastLong(String msg) {
+        try {
+            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 简易文本弹窗（外部打开安装结果用）。 */
+    private void showTextDialog(String title, String body) {
+        try {
+            MiuixWindow.builder(this)
+                    .title(title)
+                    .message(body == null ? "" : body)
+                    .positive("关闭", null)
+                    .show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean containsIgnoreCaseIgnoreCase(String s, String k) {
+        return s != null && k != null && s.toUpperCase(java.util.Locale.US).contains(k.toUpperCase(java.util.Locale.US));
+    }
+
+    /** 简版原因提示（与 FileBrowserPanel.installHint 一致的文案）。 */
+    private static String installHintFromOutput(String out) {
+        if (out == null) {
+            return "";
+        }
+        String o = out.toUpperCase(java.util.Locale.US);
+        if (o.contains("USER_RESTRICTED")) {
+            return "系统限制 root 侧载：设置 → 开发者选项 → 打开「USB 安装」。";
+        }
+        if (o.contains("UPDATE_INCOMPATIBLE")) {
+            return "已装应用签名不同，需先卸载旧版。";
+        }
+        if (o.contains("VERSION_DOWNGRADE")) {
+            return "版本号低于已装版本，系统禁用降级。";
+        }
+        if (o.contains("INSUFFICIENT_STORAGE")) {
+            return "存储空间不足。";
+        }
+        if (o.contains("NO_CERTIFICATES") || o.contains("PARSE_FAILED") || o.contains("INVALID_APK")) {
+            return "文件损坏或不是有效 APK。";
+        }
+        return "";
     }
 
     /** 设置页懒加载：第一次需要时才构建内容。 */
@@ -2092,9 +2291,6 @@ public class MainActivity extends Activity {
         // ---------------- 外观（miuix-preference） ----------------
         page.addView(gap(14));
         MiuixPreference.Group look = MiuixPreference.group(this, "外观");
-        look.infoRow("界面风格", "Miuix（玻璃）");
-        look.infoRow("语言", "跟随系统");
-        look.infoRow("主题配色", "固定玻璃蓝");
         final int glassMode = uiPrefs().getInt("glass_mode", 0);
         look.clickRow("玻璃特效", "自动 / 流畅（关闭折射磨砂）/ 完整", glassModeName(glassMode),
                 new MiuixPreference.OnClick() {
@@ -2140,23 +2336,16 @@ public class MainActivity extends Activity {
         // ---------------- 项目 ----------------
         page.addView(gap(14));
         MiuixPreference.Group repo = MiuixPreference.group(this, "项目");
-        repo.clickRow("GitHub 仓库", "点按复制地址，欢迎 Star ★",
-                "github.com/CSHNB6663/TFManager", new MiuixPreference.OnClick() {
-                    @Override
-                    public void onClick(View v) {
-                        copyToClipboard("https://github.com/CSHNB6663/TFManager");
-                        toast("地址已复制，欢迎去点个 Star ★");
-                    }
-                });
-        repo.clickRow("去点 Star", "用浏览器打开仓库主页", "",
-                new MiuixPreference.OnClick() {
+        repo.clickRow("GitHub 仓库", "点按打开主页，欢迎 Star ★",
+                "CSHNB6663/TFManager", new MiuixPreference.OnClick() {
                     @Override
                     public void onClick(View v) {
                         try {
                             startActivity(new Intent(Intent.ACTION_VIEW,
                                     android.net.Uri.parse("https://github.com/CSHNB6663/TFManager")));
                         } catch (Throwable t) {
-                            toast("无法打开浏览器");
+                            copyToClipboard("https://github.com/CSHNB6663/TFManager");
+                            toast("浏览器打开失败，地址已复制");
                         }
                     }
                 });
@@ -2278,7 +2467,6 @@ public class MainActivity extends Activity {
                         showTerminal(true);
                     }
                 });
-        tools.infoRow("内置 bash", "首次运行脚本时自动释放");
         tools.iconClickRow(resId("ic_nav_about"), C_ACCENT,
                 "关于 TF管理终端", "版本与使用说明", "", new MiuixPreference.OnClick() {
                     @Override
@@ -2381,8 +2569,6 @@ public class MainActivity extends Activity {
         page.addView(gap(14));
         MiuixPreference.Group about = MiuixPreference.group(this, "关于");
         about.infoRow("版本", "v" + AppVersion.NAME + " (" + AppVersion.CODE + ")");
-        about.infoRow("编译", "minSdk 26 / compileSdk 36");
-        about.infoRow("目标", "targetSdk 37（Android 17）");
         page.addView(about.build());
 
 
