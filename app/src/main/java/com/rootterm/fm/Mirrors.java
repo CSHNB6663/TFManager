@@ -51,6 +51,11 @@ public final class Mirrors {
         if (!needed(u)) {
             return out;
         }
+        // api.github.com 有专门的 API 反代：前缀代理多数只反代网页/下载，
+        // 对 REST API 不一定生效，所以单独放一个「同路径换域名」的候选
+        if (u.startsWith("https://api.github.com/")) {
+            out.add("https://api.kkgithub.com/" + u.substring("https://api.github.com/".length()));
+        }
         for (String p : PROXIES) {
             out.add(p + u);
         }

@@ -170,8 +170,90 @@ public class SearchPanel extends LinearLayout {
                 }
             }
         });
+        mList.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            @Override
+            public boolean onItemLongClick(AdapterView<?> parent, View view,
+                                           int position, long id) {
+                if (position < 0 || position >= mResults.size()) {
+                    return false;
+                }
+                showLongPressMenu(mResults.get(position));
+                return true;
+            }
+        });
         addView(mList, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, 0, 1f));
+    }
+
+    /** 结果长按菜单：复制路径 / 跳转到所在目录。 */
+    private void showLongPressMenu(final String path) {
+        final android.app.Dialog d = new android.app.Dialog(getContext());
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout col = new LinearLayout(getContext());
+        col.setOrientation(VERTICAL);
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(dp(20));
+        col.setBackground(bg);
+        col.setPadding(dp(18), dp(14), dp(18), dp(10));
+
+        TextView t = new TextView(getContext());
+        t.setText(path);
+        t.setTextSize(12.5f);
+        t.setTextColor(COLOR_DIM);
+        t.setMaxLines(2);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        col.addView(t);
+
+        String[] opts = {"复制路径", "跳转到所在目录", "取消"};
+        for (int i = 0; i < opts.length; i++) {
+            final String label = opts[i];
+            TextView row = new TextView(getContext());
+            row.setText(label);
+            row.setTextSize(15f);
+            row.setTextColor("取消".equals(label) ? COLOR_DIM : COLOR_TEXT);
+            row.setPadding(0, dp(12), 0, dp(12));
+            row.setClickable(true);
+            row.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if ("复制路径".equals(label)) {
+                        try {
+                            android.content.ClipboardManager cm =
+                                    (android.content.ClipboardManager) getContext()
+                                            .getSystemService(Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("path", path));
+                            android.widget.Toast.makeText(getContext(), "已复制路径",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        } catch (Throwable ignored) {
+                        }
+                    } else if ("跳转到所在目录".equals(label)) {
+                        if (mListener != null) {
+                            mListener.onPick(path);
+                        }
+                    }
+                }
+            });
+            col.addView(row);
+            if (i < opts.length - 1) {
+                View sep = new View(getContext());
+                sep.setBackgroundColor(0x12000000);
+                col.addView(sep, new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+            }
+        }
+
+        d.setContentView(col);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+        d.show();
     }
 
     private int dp(float v) {

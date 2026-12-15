@@ -55,6 +55,7 @@ public final class TrashBin {
                 return null;
             }
             AppLog.log(TAG, "已移入回收站: " + path + " -> " + id);
+            trimToLimit();
             return id;
         } catch (Throwable t) {
             AppLog.log(TAG, "trash 异常", t);
@@ -95,6 +96,48 @@ public final class TrashBin {
             return result;
         } catch (Throwable t) {
             AppLog.log(TAG, "list 异常", t);
+            return null;
+        }
+    }
+
+    /** 回收站最多保留的条目数，超出后自动删除最旧的。 */
+    public static final int MAX_ITEMS = 200;
+
+    /** 超出上限时删除最旧条目（list 按时间倒序，末尾最旧）。 */
+    private static void trimToLimit() {
+        try {
+            List<String[]> all = list();
+            if (all == null || all.size() <= MAX_ITEMS) {
+                return;
+            }
+            int removed = 0;
+            for (int i = MAX_ITEMS; i < all.size(); i++) {
+                if (deletePermanently(all.get(i)[0])) {
+                    removed++;
+                }
+            }
+            if (removed > 0) {
+                AppLog.log(TAG, "回收站超出上限，已清理最旧 " + removed + " 项");
+            }
+        } catch (Throwable t) {
+            AppLog.log(TAG, "trimToLimit 异常", t);
+        }
+    }
+
+    /** 恢复最近一次误删（回收站里最新的一项）。 */
+    public static String restoreLatest() {
+        try {
+            List<String[]> all = list();
+            if (all == null || all.isEmpty()) {
+                return null;
+            }
+            String id = all.get(0)[0];
+            if (restore(id)) {
+                return all.get(0)[1];
+            }
+            return null;
+        } catch (Throwable t) {
+            AppLog.log(TAG, "restoreLatest 异常", t);
             return null;
         }
     }

@@ -258,6 +258,17 @@ public class AppManagerPanel extends LinearLayout {
         clp.leftMargin = dp(10);
         bar.addView(mCountText, clp);
 
+        if (!backupMode) {
+            TextView apkBtn = makePill("APK 备份", 0xFFEAF1FF, C_ACCENT);
+            apkBtn.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showBackupDialog();
+                }
+            });
+            bar.addView(apkBtn);
+        }
+
         if (backupMode) {
             mBtnAll = makePill("全选", 0xFFF1F3F5, C_TEXT);
             mBtnAll.setOnClickListener(new OnClickListener() {
@@ -421,6 +432,58 @@ public class AppManagerPanel extends LinearLayout {
 
         updateBackupBar();
         loadApps();
+    }
+
+    /** 打开「选择要备份的应用」弹窗（备份模式面板）。 */
+    private void showBackupDialog() {
+        final android.app.Dialog d = new android.app.Dialog(mCtx);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout col = new LinearLayout(mCtx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(dp(24));
+        col.setBackground(bg);
+        col.setClipToOutline(true);
+        col.setPadding(dp(14), dp(16), dp(14), dp(10));
+
+        TextView t = new TextView(mCtx);
+        t.setText("选择要备份的应用");
+        t.setTextSize(17f);
+        t.setTextColor(C_TEXT);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        col.addView(t);
+
+        AppManagerPanel panel = new AppManagerPanel(mCtx, true);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, dp(420));
+        plp.topMargin = dp(8);
+        col.addView(panel, plp);
+
+        TextView close = new TextView(mCtx);
+        close.setText("关闭");
+        close.setTextSize(15f);
+        close.setTextColor(C_ACCENT);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(0, dp(10), 0, dp(4));
+        close.setClickable(true);
+        close.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        col.addView(close);
+
+        d.setContentView(col);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            w.setLayout((int) (mCtx.getResources().getDisplayMetrics().widthPixels * 0.92f),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+        d.show();
     }
 
     /** 圆角小胶囊按钮。 */

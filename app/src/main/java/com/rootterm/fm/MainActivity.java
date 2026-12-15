@@ -107,7 +107,6 @@ public class MainActivity extends Activity {
     private SafPanel mSaf;
     private android.app.Dialog mSafDialog;
 
-    private TextView mHomeBadge;
     private MiuixCard mHomeStatusCard;
     private MiuixGlass mHomeStatusBox;
     private TextView mHomeMode;
@@ -1100,7 +1099,6 @@ public class MainActivity extends Activity {
         leftBox.addView(leftInner, llp);
 
         // 三行文字左对齐（仿 KernelSU：工作中 / <LKM> / 版本）
-        mHomeBadge = null;
 
         mHomeStatus = UiConfig.text(this, "正在探测", 16.5f, C_TEXT);
         mHomeStatus.setTypeface(mHomeStatus.getTypeface(), android.graphics.Typeface.BOLD);
@@ -2386,14 +2384,6 @@ public class MainActivity extends Activity {
                         openPanel(new AppManagerPanel(MainActivity.this), "应用管理器");
                     }
                 });
-        tools.iconClickRow(resId("ic_file_archive"), C_ACCENT,
-                "APK 提取备份", "选择应用后备份其 APK 到下载目录", "", new MiuixPreference.OnClick() {
-                    @Override
-                    public void onClick(View v) {
-                        openPanel(new AppManagerPanel(MainActivity.this, true),
-                                "选择要备份的应用");
-                    }
-                });
         tools.iconClickRow(resId("ic_nav_folder"), C_ACCENT,
                 "全盘文件搜索", "按文件名搜索内部存储或全盘", "", new MiuixPreference.OnClick() {
                     @Override
@@ -2594,6 +2584,149 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------ 终端（全屏）
 
+    // ------------------------------------------------------------ 终端快捷命令（可自定义）
+
+    private LinearLayout mQuickRow;
+
+    private static final String QUICK_PREFS = "term_prefs";
+    private static final String QUICK_KEY = "term_quick_cmds";
+    private static final String QUICK_DEFAULT =
+            "pwd\nls\ndf -h\nid\ngetprop ro.build.version.release";
+
+    /** 读取自定义快捷命令列表。 */
+    private java.util.List<String> quickCmds() {
+        java.util.ArrayList<String> out = new java.util.ArrayList<String>();
+        try {
+            String raw = getSharedPreferences(QUICK_PREFS, MODE_PRIVATE)
+                    .getString(QUICK_KEY, QUICK_DEFAULT);
+            if (raw != null) {
+                for (String line : raw.split("\n")) {
+                    String t = line.trim();
+                    if (t.length() > 0) {
+                        out.add(t);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (out.isEmpty()) {
+            out.add("pwd");
+        }
+        return out;
+    }
+
+    private void saveQuickCmds(java.util.List<String> cmds) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < cmds.size(); i++) {
+            if (i > 0) {
+                sb.append('\n');
+            }
+            sb.append(cmds.get(i));
+        }
+        try {
+            getSharedPreferences(QUICK_PREFS, MODE_PRIVATE).edit()
+                    .putString(QUICK_KEY, sb.toString()).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 重建快捷命令胶囊（长按删除，末尾 ＋ 添加）。 */
+    private void rebuildQuickBar() {
+        if (mQuickRow == null) {
+            return;
+        }
+        mQuickRow.removeAllViews();
+        java.util.List<String> cmds = quickCmds();
+        for (int i = 0; i < cmds.size(); i++) {
+            final String cmd = cmds.get(i);
+            TextView chip = UiConfig.text(this, cmd, 12f, 0xFF3482FF);
+            android.graphics.drawable.GradientDrawable bg =
+                    new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xFFEAF1FF);
+            bg.setCornerRadius(dp(16));
+            chip.setBackground(bg);
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setClickable(true);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (mTerminal != null) {
+                        mTerminal.sendCommand(cmd);
+                    }
+                }
+            });
+            chip.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    removeQuickCmd(cmd);
+                    return true;
+                }
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.rightMargin = dp(8);
+            mQuickRow.addView(chip, cp);
+        }
+        TextView add = UiConfig.text(this, "＋", 14f, 0xFF3482FF);
+        android.graphics.drawable.GradientDrawable abg =
+                new android.graphics.drawable.GradientDrawable();
+        abg.setColor(0xFFF1F3F5);
+        abg.setCornerRadius(dp(16));
+        add.setBackground(abg);
+        add.setPadding(dp(12), dp(3), dp(12), dp(5));
+        add.setClickable(true);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                promptAddQuickCmd();
+            }
+        });
+        mQuickRow.addView(add);
+    }
+
+    /** 长按胶囊：删除这条快捷命令。 */
+    private void removeQuickCmd(String cmd) {
+        java.util.List<String> cmds = quickCmds();
+        if (cmds.remove(cmd)) {
+            saveQuickCmds(cmds);
+            rebuildQuickBar();
+            toast("已删除快捷命令：" + cmd);
+        }
+    }
+
+    /** 添加一条快捷命令。 */
+    private void promptAddQuickCmd() {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setSingleLine(true);
+        et.setHint("例如: ps -ef | grep app");
+        et.setTextSize(14.5f);
+        MiuixWindow.builder(this)
+                .title("添加快捷命令")
+                .message("会出现在终端顶部，点一下发送")
+                .content(et)
+                .scrollable(false)
+                .positive("添加", new MiuixWindow.OnAction() {
+                    @Override
+                    public void onClick(android.app.Dialog d) {
+                        String c = et.getText() == null ? "" : et.getText().toString().trim();
+                        if (c.length() == 0) {
+                            toast("命令不能为空");
+                            return;
+                        }
+                        java.util.List<String> cmds = quickCmds();
+                        if (!cmds.contains(c)) {
+                            cmds.add(c);
+                            saveQuickCmds(cmds);
+                            rebuildQuickBar();
+                        }
+                        toast("已添加：" + c);
+                    }
+                })
+                .negative("取消", null)
+                .show();
+    }
+
     private LinearLayout buildTerminalCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -2640,46 +2773,18 @@ public class MainActivity extends Activity {
         card.addView(line, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.8f))));
 
-        // 快捷命令栏：一键发送常用命令到终端
+        // 快捷命令栏：一键发送常用命令到终端（可自定义：长按删除，+ 添加）
         android.widget.HorizontalScrollView qbar = new android.widget.HorizontalScrollView(this);
         qbar.setHorizontalScrollBarEnabled(false);
         qbar.setBackgroundColor(0xFFFBFBFD);
-        LinearLayout qrow = new LinearLayout(this);
-        qrow.setOrientation(LinearLayout.HORIZONTAL);
-        qrow.setPadding(dp(10), dp(6), dp(10), dp(6));
-        final String[][] cmds = {
-                {"pwd", "当前目录"},
-                {"ls", "列出文件"},
-                {"df -h", "磁盘空间"},
-                {"id", "当前身份"},
-                {"getprop ro.build.version.release", "安卓版本"},
-        };
-        for (final String[] c : cmds) {
-            TextView chip = UiConfig.text(this, c[0], 12f, 0xFF3482FF);
-            android.graphics.drawable.GradientDrawable cbg =
-                    new android.graphics.drawable.GradientDrawable();
-            cbg.setColor(0xFFEAF1FF);
-            cbg.setCornerRadius(dp(16));
-            chip.setBackground(cbg);
-            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
-            chip.setClickable(true);
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (mTerminal != null) {
-                        mTerminal.sendCommand(c[0]);
-                    }
-                }
-            });
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            cp.rightMargin = dp(8);
-            qrow.addView(chip, cp);
-        }
-        qbar.addView(qrow);
+        mQuickRow = new LinearLayout(this);
+        mQuickRow.setOrientation(LinearLayout.HORIZONTAL);
+        mQuickRow.setGravity(Gravity.CENTER_VERTICAL);
+        mQuickRow.setPadding(dp(10), dp(6), dp(10), dp(6));
+        qbar.addView(mQuickRow);
         card.addView(qbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        rebuildQuickBar();
 
         mTerminal = new TerminalPanel(this);
         mTerminal.setLayoutParams(new LinearLayout.LayoutParams(
@@ -2840,14 +2945,93 @@ public class MainActivity extends Activity {
         col.addView(t);
 
         final TextView info = UiConfig.text(this, "点击下方按钮启动服务", 13f, 0xFF666666);
-        info.setPadding(0, dp(10), 0, dp(10));
+        info.setPadding(0, dp(10), 0, dp(6));
         col.addView(info);
+
+        // 共享目录选择
+        final String[] rootRef = {"/storage/emulated/0"};
+        final TextView rootLabel = UiConfig.text(this, "共享目录：" + rootRef[0], 12f, 0xFF8A9099);
+        rootLabel.setPadding(0, 0, 0, dp(6));
+        col.addView(rootLabel);
+
+        LinearLayout dirRow = new LinearLayout(this);
+        dirRow.setOrientation(LinearLayout.HORIZONTAL);
+        dirRow.setGravity(Gravity.CENTER_VERTICAL);
+        final String[][] dirs = {
+                {"/storage/emulated/0", "内部存储"},
+                {"/storage/emulated/0/Download", "下载"},
+                {"/storage/emulated/0/DCIM", "相册"},
+        };
+        for (int i = 0; i < dirs.length; i++) {
+            final String[] dd = dirs[i];
+            TextView chip = UiConfig.text(this, dd[1], 12.5f, 0xFF3482FF);
+            android.graphics.drawable.GradientDrawable cbg =
+                    new android.graphics.drawable.GradientDrawable();
+            cbg.setColor(0xFFEAF1FF);
+            cbg.setCornerRadius(dp(14));
+            chip.setBackground(cbg);
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setClickable(true);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (mLanServer != null && mLanServer.isRunning()) {
+                        toast("请先停止服务再换目录");
+                        return;
+                    }
+                    rootRef[0] = dd[0];
+                    rootLabel.setText("共享目录：" + dd[0]);
+                }
+            });
+            LinearLayout.LayoutParams dp1 = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            dp1.rightMargin = dp(8);
+            dirRow.addView(chip, dp1);
+        }
+        TextView custom = UiConfig.text(this, "自定义…", 12.5f, 0xFF8A9099);
+        custom.setBackground(roundPill(0xFFF1F3F5, 14));
+        custom.setPadding(dp(12), dp(6), dp(12), dp(6));
+        custom.setClickable(true);
+        custom.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (mLanServer != null && mLanServer.isRunning()) {
+                    toast("请先停止服务再换目录");
+                    return;
+                }
+                final android.widget.EditText et = new android.widget.EditText(MainActivity.this);
+                et.setSingleLine(true);
+                et.setText(rootRef[0]);
+                MiuixWindow.builder(MainActivity.this)
+                        .title("共享目录")
+                        .message("填一个绝对路径（如 /storage/emulated/0/Pictures）")
+                        .content(et)
+                        .scrollable(false)
+                        .positive("确定", new MiuixWindow.OnAction() {
+                            @Override
+                            public void onClick(android.app.Dialog dlg) {
+                                String p2 = et.getText() == null ? "" : et.getText().toString().trim();
+                                if (p2.length() > 0 && p2.startsWith("/")) {
+                                    rootRef[0] = p2;
+                                    rootLabel.setText("共享目录：" + p2);
+                                } else {
+                                    toast("路径需以 / 开头");
+                                }
+                            }
+                        })
+                        .negative("取消", null)
+                        .show();
+            }
+        });
+        dirRow.addView(custom);
+        col.addView(dirRow);
 
         final TextView hint = UiConfig.text(this,
                 "启动后在同 Wi-Fi 的电脑浏览器打开上面的地址：\n"
                         + "· 点文件即可下载\n· curl -T 文件名 地址 可上传",
                 12f, 0xFF888888);
-        hint.setPadding(0, 0, 0, dp(12));
+        hint.setPadding(0, dp(10), 0, dp(12));
         col.addView(hint);
 
         TextView btn = UiConfig.text(this, "启动服务", 15f, 0xFFFFFFFF);
@@ -2875,7 +3059,7 @@ public class MainActivity extends Activity {
                 }
                 LanFileServer srv = null;
                 for (int port = 8080; port < 8090 && srv == null; port++) {
-                    srv = LanFileServer.start(port, "/storage/emulated/0");
+                    srv = LanFileServer.start(port, rootRef[0]);
                 }
                 if (srv == null) {
                     info.setText("启动失败（端口被占用或权限不足）");
@@ -2883,7 +3067,7 @@ public class MainActivity extends Activity {
                 }
                 mLanServer = srv;
                 info.setText("http://" + ip + ":" + srv.getPort() + "\n"
-                        + "根目录：/storage/emulated/0");
+                        + "根目录：" + rootRef[0]);
                 ((TextView) v).setText("停止服务");
             }
         });
@@ -2919,23 +3103,6 @@ public class MainActivity extends Activity {
         d.show();
     }
 
-    /** 备份全部已装 APK 到下载目录。 */
-    private void backupAllApks() {
-        toast("开始备份全部 APK…");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final String dest = "/sdcard/Download/TF-APK备份";
-                final int n = ApkBackup.backupAll(MainActivity.this, dest);
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        toast(n > 0 ? "已备份 " + n + " 个 APK → " + dest : "备份失败，请确认 root");
-                    }
-                });
-            }
-        }, "apk-backup").start();
-    }
 
     /** 读取回收站并弹窗。 */
     private void showTrash() {
@@ -3086,6 +3253,37 @@ public class MainActivity extends Activity {
         foot.setGravity(Gravity.CENTER_VERTICAL);
         foot.setPadding(0, dp(10), 0, 0);
 
+        TextView restoreRecent = UiConfig.text(this, "恢复最近", 13.5f, 0xFF3482FF);
+        restoreRecent.setBackground(roundPill(0xFFEAF1FF, 14));
+        restoreRecent.setPadding(dp(14), dp(8), dp(14), dp(8));
+        restoreRecent.setClickable(true);
+        restoreRecent.setAlpha(count > 0 ? 1f : 0.4f);
+        restoreRecent.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (count == 0) {
+                    return;
+                }
+                d.dismiss();
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String path = TrashBin.restoreLatest();
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                toast(path == null ? "恢复失败" : "已恢复：" + path);
+                            }
+                        });
+                    }
+                }, "trash-restore-latest").start();
+            }
+        });
+        foot.addView(restoreRecent);
+
+        View gap2 = new View(this);
+        foot.addView(gap2, new LinearLayout.LayoutParams(dp(8), 1));
+
         TextView clear = UiConfig.text(this, "清空回收站", 13.5f, 0xFFE5484D);
         clear.setBackground(roundPill(0xFFFDECEC, 14));
         clear.setPadding(dp(14), dp(8), dp(14), dp(8));
@@ -3182,14 +3380,6 @@ public class MainActivity extends Activity {
 
     private void refreshHome() {
         boolean root = Shell.isRoot();
-        if (mHomeBadge != null) {
-            mHomeBadge.setText(root ? "ROOT" : "USER");
-            mHomeBadge.setTextColor(root ? C_OK : 0xFF7A7A7A);
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(root ? 0x221FA35B : 0xFFEDEFF2);
-            g.setCornerRadius(dp(8));
-            mHomeBadge.setBackground(g);
-        }
         if (mHomeStatus != null) {
             mHomeStatus.setText(root ? "工作中" : "未获取 root");
         }

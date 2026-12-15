@@ -2086,29 +2086,15 @@ public class FileBrowserPanel extends LinearLayout {
         }
     }
 
-    /** 十六进制编辑器（独立面板，弹窗展示）。 */
+    /** 十六进制编辑器（独立面板，走统一卡片弹窗）。 */
     private void openHex(final Entry e) {
         if (e == null || e.path == null) {
             return;
         }
-        final android.app.Dialog d = new android.app.Dialog(getContext());
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         HexEditorPanel hex = new HexEditorPanel(getContext());
         hex.open(e.path);
-        android.widget.LinearLayout root = new android.widget.LinearLayout(getContext());
-        root.setOrientation(android.widget.LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFFFFFFFF);
-        root.addView(hex, new android.widget.LinearLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        d.setContentView(root);
-        android.view.Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-                    android.graphics.Color.WHITE));
-            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.96f),
-                    (int) (getResources().getDisplayMetrics().heightPixels * 0.85f));
-        }
-        d.show();
+        int h = Math.round(getResources().getDisplayMetrics().heightPixels * 0.62f);
+        CardDialog.show(getContext(), e.name, hex, 0.94f, h);
     }
 
     /** 是否是压缩包（zip / tar / tgz / tar.gz）。 */
@@ -3098,7 +3084,7 @@ public class FileBrowserPanel extends LinearLayout {
         llp.topMargin = menuDp(12);
         col.addView(line, llp);
 
-        String[] opts = {"全选当前目录", "反选", "复制", "剪切", "删除", "退出多选"};
+        String[] opts = {"全选当前目录", "反选", "复制", "剪切", "压缩为 zip", "删除", "退出多选"};
         for (int i = 0; i < opts.length; i++) {
             final int idx = i;
             final String label = opts[i];
@@ -3119,6 +3105,8 @@ public class FileBrowserPanel extends LinearLayout {
                         batchClip(false);
                     } else if ("剪切".equals(label)) {
                         batchClip(true);
+                    } else if ("压缩为 zip".equals(label)) {
+                        batchZip();
                     } else if ("删除".equals(label)) {
                         batchDelete();
                     } else if ("退出多选".equals(label)) {
@@ -3216,6 +3204,43 @@ public class FileBrowserPanel extends LinearLayout {
         });
         b.setNegativeButton("取消", null);
         showAlert(b);
+    }
+
+    /** 批量压缩：把选中项打包成当前目录下的 <目录名>.zip。 */
+    private void batchZip() {
+        if (mSelected.isEmpty()) {
+            toast("未选择任何条目");
+            return;
+        }
+        final String[] src = mSelected.toArray(new String[0]);
+        String base = cwd == null ? "" : cwd;
+        while (base.length() > 1 && base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        int slash = base.lastIndexOf('/');
+        String dirName = slash >= 0 ? base.substring(slash + 1) : base;
+        if (dirName == null || dirName.isEmpty()) {
+            dirName = "archive";
+        }
+        final String dest = (cwd == null ? "/" : cwd) + (cwd != null && cwd.endsWith("/") ? "" : "/")
+                + dirName + ".zip";
+        toast("压缩中…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = Archiver.zip(src, dest);
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        toastLong(ok ? "已压缩 " + src.length + " 项 → " + dest : "压缩失败");
+                        setSelectMode(false);
+                        if (ok) {
+                            reload();
+                        }
+                    }
+                });
+            }
+        }, "batch-zip").start();
     }
 
     /** 批量复制/剪切：把所有选中路径合并成一个 sh 片段交给剪贴板，粘贴时逐条执行。 */
