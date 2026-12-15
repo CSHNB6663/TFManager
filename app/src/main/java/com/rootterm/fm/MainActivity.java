@@ -138,6 +138,15 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         // 日志与崩溃捕获：尽早初始化
         AppLog.init(this);
+        // 启动时后台自动清理：过大的 app.log、过多的崩溃文件与旧导出日志
+        Thread logCleaner = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                AppLog.autoClean(getApplicationContext());
+            }
+        }, "log-autoclean");
+        logCleaner.setDaemon(true);
+        logCleaner.start();
         // 云端配置：先读缓存（极快），再后台刷新
         RemoteConfig.loadCache(this);
         FanqieFontMap.setOverride(RemoteConfig.fontMap());

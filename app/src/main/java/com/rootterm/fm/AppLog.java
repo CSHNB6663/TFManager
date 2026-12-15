@@ -25,6 +25,15 @@ public final class AppLog {
 
     private static final Object LOCK = new Object();
     private static final long MAX_BYTES = 256 * 1024L;
+    /** 启动时自动清理：app.log 超过该大小即轮转。 */
+    private static final long AUTO_APP_LOG_MAX = 512 * 1024L;
+    /** 轮转失败时截断保留的尾部大小。 */
+    private static final long AUTO_TRUNCATE_KEEP = 128 * 1024L;
+    /** 崩溃文件与导出日志各自保留的数量。 */
+    private static final int AUTO_KEEP_CRASH = 10;
+    private static final int AUTO_KEEP_EXPORT = 10;
+    /** 导出日志文件名前缀（导出路径 /sdcard/Download/）。 */
+    private static final String EXPORT_NAME_PREFIX = "TF管理终端-日志-";
     private static final SimpleDateFormat TS =
             new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
     private static final SimpleDateFormat FILE_TS =
@@ -415,6 +424,176 @@ public final class AppLog {
         } catch (Throwable ignored) {
         }
         log("APP", "日志已清空");
+    }
+
+    /**
+     * 启动时自动清理，避免日志无限堆积。全程吞掉异常，绝不影响启动。
+     *
+     * <ul>
+     *   <li>{@code app.log} 超过 512KB：改名为 {@code app.log.1}（旧的先删），
+     *       改名失败则截断保留最后 128KB；</li>
+     *   <li>{@code crash-*} 崩溃文件只保留最新 10 个；</li>
+     *   <li>{@code /sdcard/Download/TF管理终端-日志-*.log} 只保留最新 10 个。</li>
+     * </ul>
+     */
+    public static void autoClean(Context ctx) {
+        cleanAppLog(ctx);
+        cleanCrashFiles(ctx);
+        cleanExportLogs();
+        try {
+            log("LOG", "日志自动清理完成");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** app.log 过大时轮转到 app.log.1（旧的先删）；轮转失败退回截断尾部。 */
+    private static void cleanAppLog(Context ctx) {
+        try {
+            File dir = dir(ctx);
+            if (dir == null) {
+                return;
+            }
+            File f = new File(dir, "app.log");
+            synchronized (LOCK) {
+                if (!f.isFile() || f.length() <= AUTO_APP_LOG_MAX) {
+                    return;
+                }
+                // 关掉复用的输出流，否则 rename 可能失败
+                closeQuietly();
+                File bak = new File(dir, "app.log.1");
+                if (bak.exists()) {
+                    bak.delete();
+                }
+                if (f.renameTo(bak)) {
+                    return;
+                }
+                // 极少数 ROM 上 rename 失败：退回截断，保留最后 128KB
+                truncateTail(f, AUTO_TRUNCATE_KEEP);
+            }
+        } catch (Throwable t) {
+            try {
+                AppLog.log("LOG", "app.log 自动清理失败", t);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 只保留最新 10 个崩溃文件。 */
+    private static void cleanCrashFiles(Context ctx) {
+        try {
+            File dir = dir(ctx);
+            if (dir == null) {
+                return;
+            }
+            File[] fs = dir.listFiles();
+            if (fs == null) {
+                return;
+            }
+            java.util.ArrayList<File> list = new java.util.ArrayList<File>();
+            for (File f : fs) {
+                if (f.isFile() && f.getName().startsWith("crash-")) {
+                    list.add(f);
+                }
+            }
+            int n = list.size();
+            if (n <= AUTO_KEEP_CRASH) {
+                return;
+            }
+            sortByLastModifiedDesc(list);
+            for (int i = AUTO_KEEP_CRASH; i < n; i++) {
+                File f = list.get(i);
+                if (f.exists()) {
+                    f.delete();
+                }
+            }
+        } catch (Throwable t) {
+            try {
+                AppLog.log("LOG", "崩溃文件自动清理失败", t);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 只保留 /sdcard/Download 下最新 10 个导出日志。 */
+    private static void cleanExportLogs() {
+        try {
+            File outDir = new File("/sdcard/Download");
+            if (!outDir.isDirectory()) {
+                return;
+            }
+            File[] fs = outDir.listFiles();
+            if (fs == null) {
+                return;
+            }
+            java.util.ArrayList<File> list = new java.util.ArrayList<File>();
+            for (File f : fs) {
+                if (f.isFile()) {
+                    String name = f.getName();
+                    if (name.startsWith(EXPORT_NAME_PREFIX) && name.endsWith(".log")) {
+                        list.add(f);
+                    }
+                }
+            }
+            int n = list.size();
+            if (n <= AUTO_KEEP_EXPORT) {
+                return;
+            }
+            sortByLastModifiedDesc(list);
+            for (int i = AUTO_KEEP_EXPORT; i < n; i++) {
+                File f = list.get(i);
+                if (f.exists()) {
+                    f.delete();
+                }
+            }
+        } catch (Throwable t) {
+            try {
+                AppLog.log("LOG", "导出日志自动清理失败", t);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 按修改时间降序（最新在前）。 */
+    private static void sortByLastModifiedDesc(java.util.List<File> list) {
+        java.util.Collections.sort(list, new java.util.Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return Long.compare(b.lastModified(), a.lastModified());
+            }
+        });
+    }
+
+    /** 截断文件，只保留最后 keep 字节（失败静默）。 */
+    private static void truncateTail(File f, long keep) {
+        try {
+            long len = f.length();
+            if (len <= keep) {
+                return;
+            }
+            byte[] buf = new byte[(int) keep];
+            RandomAccessFile raf = new RandomAccessFile(f, "r");
+            try {
+                raf.seek(len - buf.length);
+                raf.readFully(buf);
+            } finally {
+                try {
+                    raf.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            FileOutputStream fo = new FileOutputStream(f, false);
+            try {
+                fo.write("--- 日志已截断 ---\n".getBytes("UTF-8"));
+                fo.write(buf);
+            } finally {
+                try {
+                    fo.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            sWritten = f.length();
+        } catch (Throwable ignored) {
+        }
     }
 
     // ---------------------------------------------------------------- 崩溃捕获

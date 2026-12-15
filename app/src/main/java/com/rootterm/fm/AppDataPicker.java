@@ -37,6 +37,11 @@ import java.util.Locale;
  */
 public final class AppDataPicker {
 
+    /** 存在性探测结果的磁盘缓存文件名（位于 app.getCacheDir()）。 */
+    private static final String EXIST_CACHE_NAME = "appdata-exist.cache";
+    /** 缓存有效期：5 分钟内且应用总数一致时直接复用，跳过 shell 探测。 */
+    private static final long EXIST_CACHE_TTL_MS = 300000L;
+
     /** 单个条目。 */
     public static final class Item {
         public final android.graphics.drawable.Drawable icon;
@@ -80,21 +85,28 @@ public final class AppDataPicker {
                     PackageManager pm = app.getPackageManager();
                     List<ApplicationInfo> apps = pm.getInstalledApplications(0);
 
-                    // ---- 诊断设备真实数据布局（一次 shell，便宜，写入日志）----
-                    try {
-                        String dbg = Shell.execSync(
-                                "echo USERS:[$(ls /data/user 2>/dev/null | tr '\n' ',')]; "
-                                + "echo U0CNT=$(ls /data/user/0 2>/dev/null | wc -l); "
-                                + "echo DDCNT=$(ls /data/data 2>/dev/null | wc -l); "
-                                + "echo U0HEAD:[$(ls /data/user/0 2>/dev/null | head -5 | tr '\n' ',')]; "
-                                + "echo DDHEAD:[$(ls /data/data 2>/dev/null | head -5 | tr '\n' ',')]; "
-                                + "echo EXTCNT=$(ls /storage/emulated/0/Android/data 2>/dev/null | wc -l); "
-                                + "echo QQDIR:[$(dumpsys package com.tencent.mobileqq 2>/dev/null | grep -i -m1 dataDir | tr -d ' ')]", 15000);
-                        if (dbg != null) {
-                            AppLog.log("APPS", dbg.replace('\n', ' '));
+                    // ---- 磁盘缓存：应用总数一致且 5 分钟内有效时直接复用探测结果，
+                    //      跳过下面的布局诊断与批量 shell 探测（su 启动约 2 秒）----
+                    java.util.HashSet<String> existing = readExistingCache(app, apps.size());
+                    boolean cacheHit = existing != null;
+
+                    if (!cacheHit) {
+                        // ---- 诊断设备真实数据布局（一次 shell，便宜，写入日志）----
+                        try {
+                            String dbg = Shell.execSync(
+                                    "echo USERS:[$(ls /data/user 2>/dev/null | tr '\n' ',')]; "
+                                    + "echo U0CNT=$(ls /data/user/0 2>/dev/null | wc -l); "
+                                    + "echo DDCNT=$(ls /data/data 2>/dev/null | wc -l); "
+                                    + "echo U0HEAD:[$(ls /data/user/0 2>/dev/null | head -5 | tr '\n' ',')]; "
+                                    + "echo DDHEAD:[$(ls /data/data 2>/dev/null | head -5 | tr '\n' ',')]; "
+                                    + "echo EXTCNT=$(ls /storage/emulated/0/Android/data 2>/dev/null | wc -l); "
+                                    + "echo QQDIR:[$(dumpsys package com.tencent.mobileqq 2>/dev/null | grep -i -m1 dataDir | tr -d ' ')]", 15000);
+                            if (dbg != null) {
+                                AppLog.log("APPS", dbg.replace('\n', ' '));
+                            }
+                        } catch (Throwable dbgT) {
+                            AppLog.log("APPS", "布局诊断失败", dbgT);
                         }
-                    } catch (Throwable dbgT) {
-                        AppLog.log("APPS", "布局诊断失败", dbgT);
                     }
 
                     // ---- 每应用候选路径：内部 dataDir + /data/data + 外部 Android/data ----
@@ -157,36 +169,46 @@ public final class AppDataPicker {
                         }
                     }
 
-                    // ---- 一次 shell 批量探测存在性 ----
-                    java.util.HashSet<String> existing = new java.util.HashSet<String>();
-                    try {
-                        // 每次枚举用独立临时文件，避免快速连点两次选择器时
-                        // 两个线程共用同一个文件互相截断（日志里 exist=110 与 exist=1 交替出现）
-                        java.io.File candFile = new java.io.File(
-                                app.getCacheDir(),
-                                "appdata-cand-" + System.nanoTime() + ".txt");
-                        java.io.FileWriter fw = new java.io.FileWriter(candFile);
+                    // ---- 一次 shell 批量探测存在性（未命中缓存时才执行）----
+                    if (!cacheHit) {
+                        existing = new java.util.HashSet<String>();
                         try {
-                            for (String cp : candMap.keySet()) {
-                                fw.write(cp);
-                                fw.write("\n");
+                            // 每次枚举用独立临时文件，避免快速连点两次选择器时
+                            // 两个线程共用同一个文件互相截断（日志里 exist=110 与 exist=1 交替出现）
+                            java.io.File candFile = new java.io.File(
+                                    app.getCacheDir(),
+                                    "appdata-cand-" + System.nanoTime() + ".txt");
+                            java.io.FileWriter fw = new java.io.FileWriter(candFile);
+                            try {
+                                for (String cp : candMap.keySet()) {
+                                    fw.write(cp);
+                                    fw.write("\n");
+                                }
+                            } finally {
+                                fw.close();
                             }
-                        } finally {
-                            fw.close();
-                        }
-                        String probe = Shell.execSync(
-                                "while IFS= read -r p; do [ -d \"$p\" ] && echo \"$p\"; done < "
-                                        + Shell.quote(candFile.getAbsolutePath()), 30000);
-                        if (probe != null) {
-                            for (String p2 : probe.trim().split("\n")) {
-                                if (!p2.trim().isEmpty()) {
-                                    existing.add(p2.trim());
+                            String probe = Shell.execSync(
+                                    "while IFS= read -r p; do [ -d \"$p\" ] && echo \"$p\"; done < "
+                                            + Shell.quote(candFile.getAbsolutePath()), 30000);
+                            if (probe != null) {
+                                for (String p2 : probe.trim().split("\n")) {
+                                    if (!p2.trim().isEmpty()) {
+                                        existing.add(p2.trim());
+                                    }
                                 }
                             }
+                            candFile.delete();
+                            // 探测成功（无错误/超时标记）才刷新缓存；
+                            // 失败时宁可下次重扫，也不能把残缺结果缓存 5 分钟。
+                            if (probe != null
+                                    && !probe.contains("[错误]")
+                                    && !probe.contains("[超时]")
+                                    && !existing.isEmpty()) {
+                                writeExistingCache(app, apps.size(), existing);
+                            }
+                        } catch (Throwable t2) {
+                            AppLog.log("APPS", "批量探测失败", t2);
                         }
-                        candFile.delete();
-                    } catch (Throwable t2) {
-                        AppLog.log("APPS", "批量探测失败", t2);
                     }
 
                     // ---- 生成条目：内部优先，外部兜底；都不存在仍列出（点击时提示）----
@@ -237,6 +259,100 @@ public final class AppDataPicker {
                 });
             }
         }, "appdata-enum").start();
+    }
+
+    // ------------------------------------------------------------ 缓存
+
+    /** 读回磁盘缓存；应用总数不一致、超过 5 分钟或格式损坏一律返回 null（触发重扫）。 */
+    private static java.util.HashSet<String> readExistingCache(Context app, int appCount) {
+        java.io.File f = new java.io.File(app.getCacheDir(), EXIST_CACHE_NAME);
+        if (!f.isFile()) {
+            return null;
+        }
+        java.io.BufferedReader br = null;
+        try {
+            br = new java.io.BufferedReader(new java.io.FileReader(f));
+            String tsLine = br.readLine();
+            String cntLine = br.readLine();
+            if (tsLine == null || cntLine == null) {
+                return null;
+            }
+            long ts;
+            int cnt;
+            try {
+                ts = Long.parseLong(tsLine.trim());
+                cnt = Integer.parseInt(cntLine.trim());
+            } catch (NumberFormatException nfe) {
+                return null;
+            }
+            long now = System.currentTimeMillis();
+            if (ts <= 0L || ts > now || cnt != appCount) {
+                return null;
+            }
+            if (now - ts >= EXIST_CACHE_TTL_MS) {
+                return null;
+            }
+            java.util.HashSet<String> existing = new java.util.HashSet<String>();
+            String line;
+            while ((line = br.readLine()) != null) {
+                String p = line.trim();
+                if (!p.isEmpty()) {
+                    existing.add(p);
+                }
+            }
+            // 空集合视为未命中：真实设备至少本应用与外部目录存在，
+            // 空结果几乎总是探测失败，不能当作有效缓存
+            return existing.isEmpty() ? null : existing;
+        } catch (Throwable t) {
+            AppLog.log("APPS", "读存在性缓存失败，将重扫", t);
+            return null;
+        } finally {
+            if (br != null) {
+                try {
+                    br.close();
+                } catch (java.io.IOException ignored) {
+                }
+            }
+        }
+    }
+
+    /** 刷新磁盘缓存：第一行时间戳、第二行应用总数、之后每行一个存在的路径。 */
+    private static void writeExistingCache(Context app, int appCount,
+                                           java.util.Collection<String> existing) {
+        java.io.File dir = app.getCacheDir();
+        // 独立临时文件 + rename：并发写入时互不截断，rename 原子替换旧缓存。
+        java.io.File tmp = new java.io.File(dir,
+                EXIST_CACHE_NAME + ".tmp-" + System.nanoTime());
+        java.io.FileWriter fw = null;
+        try {
+            fw = new java.io.FileWriter(tmp);
+            fw.write(String.valueOf(System.currentTimeMillis()));
+            fw.write("\n");
+            fw.write(String.valueOf(appCount));
+            fw.write("\n");
+            for (String p : existing) {
+                fw.write(p);
+                fw.write("\n");
+            }
+            fw.close();
+            fw = null;
+            java.io.File dst = new java.io.File(dir, EXIST_CACHE_NAME);
+            if (!tmp.renameTo(dst)) {
+                dst.delete();
+                if (!tmp.renameTo(dst)) {
+                    tmp.delete();
+                }
+            }
+        } catch (Throwable t) {
+            AppLog.log("APPS", "写存在性缓存失败", t);
+        } finally {
+            if (fw != null) {
+                try {
+                    fw.close();
+                } catch (java.io.IOException ignored) {
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------ 弹窗
