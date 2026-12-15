@@ -136,12 +136,28 @@ public final class XiaomiIsland {
 
     /** 构造超级岛需要的 extras（也供媒体通知复用）。 */
     public static Bundle extrasFor(Context ctx, String title, String content) {
+        return extrasFor(ctx, title, content, null);
+    }
+
+    /** 同上，可带一张图片（如专辑封面）作为岛上的图标。 */
+    public static Bundle extrasFor(Context ctx, String title, String content,
+                                   android.graphics.Bitmap pic) {
         Bundle extra = new Bundle();
         extra.putBoolean("android.requestPromotedOngoing", true);
         extra.putString(KEY_PARAM, buildParam(ctx, title, content));
         Bundle pics = new Bundle();
         try {
-            pics.putParcelable(PIC_KEY, Icon.createWithResource(ctx, R.drawable.ic_notify));
+            Icon icon = null;
+            if (pic != null) {
+                try {
+                    icon = Icon.createWithBitmap(pic);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (icon == null) {
+                icon = Icon.createWithResource(ctx, R.drawable.ic_notify);
+            }
+            pics.putParcelable(PIC_KEY, icon);
         } catch (Throwable ignored) {
         }
         extra.putBundle(KEY_PICS, pics);

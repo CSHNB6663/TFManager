@@ -37,6 +37,9 @@ public final class MusicPlayer {
     private static MusicPlayer sInstance;
     /** MediaSession：让系统媒体控制 / 澎湃OS 超级岛能接管播放状态。 */
     private android.media.session.MediaSession mSession;
+    /** 当前曲目的专辑封面（内嵌图或同目录 cover.jpg）。 */
+    private android.graphics.Bitmap mCover;
+    private String mCoverFor;
 
     private final List<File> mQueue = new ArrayList<File>();
     private int mIndex = -1;
@@ -181,14 +184,6 @@ public final class MusicPlayer {
             }
         } catch (Throwable ignored) {
         }
-        try {
-            XiaomiIsland.hide(appCtx, "music");
-        } catch (Throwable ignored) {
-        }
-        try {
-            stopIslandTicker();
-        } catch (Throwable ignored) {
-        }
     }
 
     // ------------------------------------------------------------ 内部
@@ -251,6 +246,12 @@ public final class MusicPlayer {
             return;   // 已被更新的请求取代
         }
         try {
+            // 先读专辑封面（IO 线程，不卡主线程）
+            try {
+                mCover = loadCover(f);
+                mCoverFor = f.getAbsolutePath();
+            } catch (Throwable ignored) {
+            }
             final MediaPlayer mp = new MediaPlayer();
             mp.setDataSource(ctx, Uri.fromFile(f));
             if (token != mOpenToken) {
@@ -307,14 +308,6 @@ public final class MusicPlayer {
     }
 
     private void notifyState() {
-        try {
-            if (isPlaying()) {
-                startIslandTicker();
-            } else {
-                stopIslandTicker();
-            }
-        } catch (Throwable ignored) {
-        }
         if (mListener != null) {
             try {
                 mListener.onStateChanged();
@@ -415,6 +408,12 @@ public final class MusicPlayer {
                 mb.putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, parts[0]);
             }
             mb.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration());
+            if (mCover != null) {
+                try {
+                    mb.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, mCover);
+                } catch (Throwable ignored) {
+                }
+            }
             mSession.setMetadata(mb.build());
             mSession.setActive(true);
         } catch (Throwable t) {
@@ -422,49 +421,70 @@ public final class MusicPlayer {
         }
     }
 
-    private final android.os.Handler mTickHandler =
-            new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable mTickRun = new Runnable() {
-        @Override
-        public void run() {
-            if (isPlaying()) {
-                updateIsland();
-                mTickHandler.postDelayed(this, 1000);
+    /** 取当前曲目的封面（要求已为该文件加载过）。 */
+    private android.graphics.Bitmap coverFor(File cur) {
+        if (cur == null) {
+            return null;
+        }
+        if (mCoverFor != null && mCoverFor.equals(cur.getAbsolutePath())) {
+            return mCover;
+        }
+        return null;
+    }
+
+    /** 读内嵌封面（MediaMetadataRetriever），失败再找同目录 cover.jpg 等。 */
+    private static android.graphics.Bitmap loadCover(File f) {
+        android.media.MediaMetadataRetriever r = null;
+        try {
+            r = new android.media.MediaMetadataRetriever();
+            r.setDataSource(f.getAbsolutePath());
+            byte[] art = r.getEmbeddedPicture();
+            if (art != null && art.length > 0) {
+                android.graphics.Bitmap bm = android.graphics.BitmapFactory
+                        .decodeByteArray(art, 0, art.length);
+                if (bm != null) {
+                    return scaleCover(bm);
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (r != null) {
+                try {
+                    r.release();
+                } catch (Throwable ignored) {
+                }
             }
         }
-    };
-
-    private void startIslandTicker() {
-        mTickHandler.removeCallbacks(mTickRun);
-        mTickHandler.postDelayed(mTickRun, 1000);
+        File dir = f.getParentFile();
+        if (dir != null) {
+            String[] names = {"cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "album.jpg"};
+            for (int i = 0; i < names.length; i++) {
+                File c = new File(dir, names[i]);
+                if (c.isFile()) {
+                    android.graphics.Bitmap bm = android.graphics.BitmapFactory
+                            .decodeFile(c.getAbsolutePath());
+                    if (bm != null) {
+                        return scaleCover(bm);
+                    }
+                }
+            }
+        }
+        return null;
     }
 
-    private void stopIslandTicker() {
-        mTickHandler.removeCallbacks(mTickRun);
-    }
-
-    /** 刷新超级岛：歌名 + 播放状态 + 进度百分比。 */
-    private void updateIsland() {
+    private static android.graphics.Bitmap scaleCover(android.graphics.Bitmap bm) {
         try {
-            if (appCtx == null) {
-                return;
+            int w = bm.getWidth();
+            int h = bm.getHeight();
+            int max = 512;
+            if (w > max || h > max) {
+                float s = Math.min(max / (float) w, max / (float) h);
+                return android.graphics.Bitmap.createScaledBitmap(bm,
+                        Math.max(1, (int) (w * s)), Math.max(1, (int) (h * s)), true);
             }
-            File cur = current();
-            if (cur == null) {
-                return;
-            }
-            String[] sp = splitName(cur.getName());
-            String artist = sp[0] == null ? "" : sp[0];
-            int dur = duration();
-            int pos = position();
-            int pct = dur > 0 ? Math.min(100, Math.max(0, pos * 100 / dur)) : -1;
-            XiaomiIsland.show(appCtx, "music", cleanName(cur.getName()),
-                    isPlaying()
-                            ? (artist.length() > 0 ? artist + " · 正在播放" : "正在播放")
-                            : "已暂停",
-                    isPlaying() ? pct : -1);
         } catch (Throwable ignored) {
         }
+        return bm;
     }
 
     private void postNotification() {
@@ -518,6 +538,14 @@ public final class MusicPlayer {
                 }
             }
 
+            android.graphics.Bitmap cover = coverFor(cur);
+            if (cover != null) {
+                try {
+                    b.setLargeIcon(cover);
+                } catch (Throwable ignored) {
+                }
+            }
+
             // 媒体通知也挂上焦点通知 extras：HyperOS 的超级岛媒体卡片走的是媒体通知
             try {
                 String t = cleanName(cur.getName());
@@ -526,7 +554,7 @@ public final class MusicPlayer {
                 String sub = isPlaying()
                         ? (artist2.length() > 0 ? artist2 + " · 正在播放" : "正在播放")
                         : "已暂停";
-                b.addExtras(XiaomiIsland.extrasFor(appCtx, t, sub));
+                b.addExtras(XiaomiIsland.extrasFor(appCtx, t, sub, cover));
                 try {
                     java.lang.reflect.Method m = android.app.Notification.Builder.class
                             .getMethod("setShortCriticalText", CharSequence.class);
@@ -538,8 +566,6 @@ public final class MusicPlayer {
 
             nm.notify(NOTIF_ID, b.build());
 
-            // 超级岛：歌名 + 播放状态 + 播放进度
-            updateIsland();
         } catch (Throwable t) {
             AppLog.log("PLAY", "通知失败", t);
         }
