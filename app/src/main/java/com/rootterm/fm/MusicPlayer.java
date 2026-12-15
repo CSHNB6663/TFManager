@@ -331,9 +331,20 @@ public final class MusicPlayer {
         }
         try {
             mSession = new android.media.session.MediaSession(appCtx, "TFMusicPlayer");
+            try {
+                Intent open = new Intent(appCtx, MainActivity.class);
+                open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                PendingIntent pi = PendingIntent.getActivity(appCtx, 0, open,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                mSession.setSessionActivity(pi);
+            } catch (Throwable ignored) {
+            }
             mSession.setCallback(new android.media.session.MediaSession.Callback() {
                 @Override
                 public void onPlay() {
+                    AppLog.log("PLAY", "MediaSession onPlay");
                     if (!isPlaying()) {
                         toggle();
                     }
@@ -341,6 +352,7 @@ public final class MusicPlayer {
 
                 @Override
                 public void onPause() {
+                    AppLog.log("PLAY", "MediaSession onPause");
                     if (isPlaying()) {
                         toggle();
                     }
@@ -348,11 +360,13 @@ public final class MusicPlayer {
 
                 @Override
                 public void onSkipToNext() {
+                    AppLog.log("PLAY", "MediaSession onSkipToNext");
                     next();
                 }
 
                 @Override
                 public void onSkipToPrevious() {
+                    AppLog.log("PLAY", "MediaSession onSkipToPrevious");
                     prev();
                 }
 

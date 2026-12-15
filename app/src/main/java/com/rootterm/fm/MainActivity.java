@@ -253,13 +253,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 启动自动播放背景音乐
-        mPages.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                autoPlayBgm();
-            }
-        }, 1200);
     }
 
     // ------------------------------------------------------------ 窗口
@@ -526,7 +519,6 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         AppLog.log("LIFE", "onDestroy");
         super.onDestroy();
-        BgmPlayer.stop(this);
         try {
             if (mUsbReceiver != null) {
                 unregisterReceiver(mUsbReceiver);
@@ -2334,6 +2326,13 @@ public class MainActivity extends Activity {
                         openMusicLibrary();
                     }
                 });
+        music.clickRow("在线音乐下载", "网易云 / QQ音乐 / 咪咕 · 搜索并下载", "",
+                new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showMusicSearch();
+                    }
+                });
         page.addView(music.build());
 
         // ---------------- 状态栏常驻 ----------------
@@ -2354,42 +2353,6 @@ public class MainActivity extends Activity {
                 });
         page.addView(status.build());
 
-        // ---------------- 背景音乐 ----------------
-        page.addView(gap(14));
-        MiuixPreference.Group bgm = MiuixPreference.group(this, "背景音乐");
-        bgm.switchRow("启动自动播放", "打开 App 时自动播放背景音乐",
-                BgmPlayer.enabled(this), new MiuixPreference.OnSwitch() {
-                    @Override
-                    public void onChanged(boolean checked) {
-                        BgmPlayer.setEnabled(MainActivity.this, checked);
-                        if (!checked) {
-                            BgmPlayer.stop(MainActivity.this);
-                        } else if (BgmPlayer.fileReady(MainActivity.this)) {
-                            BgmPlayer.play(MainActivity.this);
-                        }
-                    }
-                });
-        bgm.clickRow("音乐文件", bgmLabel(), "", new MiuixPreference.OnClick() {
-            @Override
-            public void onClick(View v) {
-                pickBgm();
-            }
-        });
-        bgm.clickRow("在线音乐下载", "网易云 / QQ音乐 / 咪咕 · 搜索并下载", "",
-                new MiuixPreference.OnClick() {
-                    @Override
-                    public void onClick(View v) {
-                        showMusicSearch();
-                    }
-                });
-        bgm.clickRow("播放 / 暂停", BgmPlayer.isPlaying() ? "正在播放" : "已暂停", "",
-                new MiuixPreference.OnClick() {
-                    @Override
-                    public void onClick(View v) {
-                        toggleBgm();
-                    }
-                });
-        page.addView(bgm.build());
 
         // ---------------- 文件与权限 ----------------
         page.addView(gap(14));
@@ -3915,98 +3878,6 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {
         }
-    }
-
-    // ------------------------------------------------------------ 背景音乐
-
-    /** 音乐来源描述。 */
-    private String bgmLabel() {
-        String p = BgmPlayer.path(this);
-        if (new File(p).isFile()) {
-            return "自定义：" + new File(p).getName();
-        }
-        return "内置（发如雪）";
-    }
-
-    private void pickBgm() {
-        ImagePicker.show(this, "选择背景音乐", "/sdcard/Music",
-                new String[]{".mp3", ".m4a", ".flac", ".wav", ".ogg", ".aac"},
-                "选择你自己的音频文件（本 App 不内置任何音乐）",
-                new ImagePicker.OnPick() {
-                    @Override
-                    public void onPick(File f) {
-                        BgmPlayer.setPath(MainActivity.this, f.getAbsolutePath());
-                        toast("已选择：" + f.getName());
-                        if (BgmPlayer.enabled(MainActivity.this)) {
-                            new Thread(new Runnable() {
-                                @Override
-                                public void run() {
-                                    try {
-                                        BgmPlayer.play(MainActivity.this);
-                                    } catch (Throwable ignored) {
-                                    }
-                                }
-                            }, "bgm-pick").start();
-                        }
-                    }
-                });
-    }
-
-    private void toggleBgm() {
-        if (BgmPlayer.isPlaying()) {
-            BgmPlayer.pause();
-            toast("已暂停");
-            return;
-        }
-        if (!BgmPlayer.fileReady(this)) {
-            MiuixWindow.builder(this)
-                    .title("没有找到音乐文件")
-                    .message("当前路径：\n" + BgmPlayer.path(this)
-                            + "\n\n本 App 不内置任何音乐（避免版权问题）。\n"
-                            + "请把你自己的音频文件放到该路径，"
-                            + "或在设置里点「音乐文件」选择一个本地音频。")
-                    .positive("选择文件", new MiuixWindow.OnAction() {
-                        @Override
-                        public void onClick(android.app.Dialog d) {
-                            pickBgm();
-                        }
-                    })
-                    .negative("知道了", null)
-                    .show();
-            return;
-        }
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final boolean ok = BgmPlayer.play(MainActivity.this);
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        toast(ok ? "开始播放" : "播放失败（文件可能损坏或格式不支持）");
-                    }
-                });
-            }
-        }, "bgm-play").start();
-    }
-
-    /** 启动时自动播放背景音乐。 */
-    private void autoPlayBgm() {
-        if (!BgmPlayer.enabled(this)) {
-            return;
-        }
-        // 关键：首次启动要解压内置音乐(4.5MB)+MediaPlayer.prepare()，
-        // 在主线程做会被系统判定卡死 → 表现为「首次打开闪退、第二次正常」。
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    if (BgmPlayer.fileReady(MainActivity.this)) {
-                        BgmPlayer.play(MainActivity.this);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-        }, "bgm-auto").start();
     }
 
     /** 给整屏浮层顶部留出状态栏 + 刘海高度。 */
