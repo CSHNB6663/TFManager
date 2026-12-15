@@ -1020,7 +1020,7 @@ public class MainActivity extends Activity {
         page.setBackgroundColor(0x00000000);
         page.setPadding(dp(20), dp(18), dp(20), dp(120));
 
-        // 头像 + 应用名
+        // 头像 + 应用名（标题强制单行，不再被右侧按钮挤到换行）
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -1031,25 +1031,34 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         nlp.leftMargin = dp(12);
-        TextView name = UiConfig.text(this, "酷安@云中语", 26f, C_TEXT);
+        TextView name = UiConfig.text(this, "酷安@云中语", 23f, C_TEXT);
         name.setTypeface(name.getTypeface(), android.graphics.Typeface.BOLD);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView sub = UiConfig.text(this, "TF管理终端 · 文件管理 · root shell", 11.5f, C_DIM);
-        sub.setPadding(0, dp(2), 0, 0);
+        sub.setPadding(0, dp(3), 0, 0);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         names.addView(name);
         names.addView(sub);
         head.addView(names, nlp);
+        page.addView(head);
 
-        // 右上角长条按钮：番茄小说 + 在线音乐
+        // 快捷入口：番茄小说 / 在线音乐（等宽两枚胶囊，单独一行）
         LinearLayout strips = new LinearLayout(this);
         strips.setOrientation(LinearLayout.HORIZONTAL);
-        strips.setGravity(Gravity.CENTER_VERTICAL);
-        strips.addView(buildNovelStrip());
-        LinearLayout.LayoutParams stripGap = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stripGap.leftMargin = dp(5);
-        strips.addView(buildMusicStrip(), stripGap);
-        head.addView(strips);
-        page.addView(head);
+        LinearLayout.LayoutParams stripsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stripsLp.topMargin = dp(14);
+        LinearLayout.LayoutParams sp1 = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sp1.rightMargin = dp(5);
+        LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sp2.leftMargin = dp(5);
+        strips.addView(buildNovelStrip(), sp1);
+        strips.addView(buildMusicStrip(), sp2);
+        page.addView(strips, stripsLp);
 
         // 状态卡：左右两个方块（左 = root 状态方块，右 = 终端方块）
         MiuixCard statusCard = new MiuixCard(this);
@@ -1075,10 +1084,10 @@ public class MainActivity extends Activity {
         mHomeCheckBadge = new CouiCheckBadge(this);
         mHomeCheckBadge.setBadgeColor(0xFF34C759);
         mHomeCheckBadge.setVisibility(View.GONE);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(84), dp(84));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(54), dp(54));
         blp.gravity = Gravity.END | Gravity.BOTTOM;
-        blp.rightMargin = dp(4);
-        blp.bottomMargin = dp(4);
+        blp.rightMargin = dp(8);
+        blp.bottomMargin = dp(8);
         leftBox.addView(mHomeCheckBadge, blp);
 
         LinearLayout leftInner = new LinearLayout(this);
@@ -1093,13 +1102,13 @@ public class MainActivity extends Activity {
         // 三行文字左对齐（仿 KernelSU：工作中 / <LKM> / 版本）
         mHomeBadge = null;
 
-        mHomeStatus = UiConfig.text(this, "正在探测", 17.5f, C_TEXT);
+        mHomeStatus = UiConfig.text(this, "正在探测", 16.5f, C_TEXT);
         mHomeStatus.setTypeface(mHomeStatus.getTypeface(), android.graphics.Typeface.BOLD);
         mHomeStatus.setGravity(Gravity.START);
         leftInner.addView(mHomeStatus, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        mHomeMode = UiConfig.text(this, "<LKM>", 15f, C_TEXT);
+        mHomeMode = UiConfig.text(this, "<LKM>", 13.5f, C_TEXT);
         mHomeMode.setTypeface(mHomeMode.getTypeface(), android.graphics.Typeface.BOLD);
         mHomeMode.setGravity(Gravity.START);
         LinearLayout.LayoutParams hmp = new LinearLayout.LayoutParams(
@@ -1115,7 +1124,7 @@ public class MainActivity extends Activity {
         leftInner.addView(mHomeSub, hsb);
 
         LinearLayout.LayoutParams leftParams = new LinearLayout.LayoutParams(
-                0, dp(150));
+                0, dp(132));
         leftParams.weight = 1f;
         status.addView(leftBox, leftParams);
 
@@ -1166,7 +1175,7 @@ public class MainActivity extends Activity {
         rightInner.addView(termSub, tsp);
 
         LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(
-                0, dp(150));
+                0, dp(132));
         rightParams.weight = 1f;
         rightParams.leftMargin = dp(12);
         status.addView(rightBox, rightParams);
@@ -1211,7 +1220,11 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = dp(12);
+        dlp.topMargin = dp(10);
+        LinearLayout.LayoutParams sec1 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sec1.topMargin = dp(18);
+        page.addView(homeSectionLabel("设备信息"), sec1);
         page.addView(devCardView, dlp);
 
         // 管理器版本（本 App）
@@ -1237,7 +1250,11 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alp.topMargin = dp(14);
+        alp.topMargin = dp(10);
+        LinearLayout.LayoutParams sec2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sec2.topMargin = dp(18);
+        page.addView(homeSectionLabel("快捷操作"), sec2);
         page.addView(actionsCard, alp);
 
         actions.addView(makeActionRow("ic_nav_terminal", "终端", "打开全屏终端", new Runnable() {
@@ -1271,6 +1288,13 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
+    /** 首页版块小标题。 */
+    private TextView homeSectionLabel(String text) {
+        TextView tv = UiConfig.text(this, text, 12.5f, C_DIM);
+        tv.setPadding(dp(4), 0, 0, 0);
+        return tv;
+    }
+
     private LinearLayout makeMetricCard(String label, String value) {
         MiuixCard host = new MiuixCard(this);
         host.radiusDp(MiuixTheme.RADIUS_CARD);
@@ -1284,10 +1308,10 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // 用 tag 把宿主带出去，外层加的是 host
         card.setTag(host);
-        TextView v = UiConfig.text(this, value, 19f, C_TEXT);
+        TextView v = UiConfig.text(this, value, 22f, C_TEXT);
         v.setTypeface(v.getTypeface(), android.graphics.Typeface.BOLD);
-        TextView l = UiConfig.text(this, label, 11f, C_DIM);
-        l.setPadding(0, dp(3), 0, 0);
+        TextView l = UiConfig.text(this, label, 11.5f, C_DIM);
+        l.setPadding(0, dp(4), 0, 0);
         card.addView(v);
         card.addView(l);
         return card;
@@ -1298,13 +1322,13 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(13), dp(16), dp(13));
+        row.setPadding(dp(16), dp(11), dp(16), dp(11));
 
-        TextView t = UiConfig.text(this, label, 14f, C_TEXT);
+        TextView t = UiConfig.text(this, label, 13.5f, C_TEXT);
         row.addView(t, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView v = UiConfig.text(this, value, 12.5f, C_DIM);
+        TextView v = UiConfig.text(this, value, 12f, C_DIM);
         v.setSingleLine(true);
         v.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         v.setGravity(Gravity.END);
@@ -2121,13 +2145,13 @@ public class MainActivity extends Activity {
         strip.tint(tintA, tintB);
         strip.rim(0x40FFFFFF, 0x143482FF);
         strip.specular(false);
-        strip.paddingDp(8, 5, 9, 5);
+        strip.paddingDp(10, 9, 10, 9);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setGravity(Gravity.CENTER);
         strip.addView(row, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ImageView icon = new ImageView(this);
         int res = resId(iconName);
@@ -2139,7 +2163,7 @@ public class MainActivity extends Activity {
 
         TextView tv = new TextView(this);
         tv.setText(title);
-        tv.setTextSize(11f);
+        tv.setTextSize(12.5f);
         tv.setTextColor(color);
         tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
