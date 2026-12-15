@@ -1,0 +1,157 @@
+package com.rootterm.fm;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.graphics.drawable.Icon;
+import android.os.Bundle;
+
+/**
+ * 小米澎湃OS「超级岛 / 焦点通知」接入。
+ *
+ * <p>做法参考同机实测的第三方实现：通知 extras 里塞
+ * {@code miui.focus.param}（岛的 JSON 描述）和 {@code miui.focus.pics}
+ * （图标 Bundle，键 {@code miui.focus.pic_icon} → Icon），
+ * 再把 {@code android.requestPromotedOngoing=true}。系统识别到就会把
+ * 这条通知提升到超级岛。</p>
+ */
+public final class XiaomiIsland {
+
+    private static final String CHANNEL_ID = "tf_island";
+    private static final int NOTIF_ID = 0x7F02;
+    private static final String KEY_PARAM = "miui.focus.param";
+    private static final String KEY_PICS = "miui.focus.pics";
+    private static final String PIC_KEY = "miui.focus.pic_icon";
+
+    private XiaomiIsland() {
+    }
+
+    /** 显示/更新超级岛。title 主标题，content 副内容。 */
+    public static void show(Context ctx, String title, String content) {
+        if (ctx == null || title == null || title.length() == 0) {
+            return;
+        }
+        try {
+            NotificationManager nm = (NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                return;
+            }
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "实时活动",
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            ch.setDescription("在超级岛显示当前实时状态");
+            ch.setSound(null, null);
+            ch.enableVibration(false);
+            ch.setShowBadge(false);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(ch);
+
+            Icon icon = Icon.createWithResource(ctx, R.drawable.ic_notify);
+
+            Notification.Builder b = new Notification.Builder(ctx, CHANNEL_ID);
+            b.setSmallIcon(R.drawable.ic_notify)
+                    .setContentTitle(title)
+                    .setContentText(content == null ? "" : content)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setCategory(Notification.CATEGORY_SERVICE);
+
+            Bundle extra = new Bundle();
+            extra.putBoolean("android.requestPromotedOngoing", true);
+            extra.putString(KEY_PARAM, buildParam(ctx, title, content));
+
+            Bundle pics = new Bundle();
+            pics.putParcelable(PIC_KEY, icon);
+            extra.putBundle(KEY_PICS, pics);
+
+            b.addExtras(extra);
+            nm.notify(NOTIF_ID, b.build());
+        } catch (Throwable t) {
+            AppLog.log("ISLAND", "超级岛通知失败", t);
+        }
+    }
+
+    /** 关掉超级岛。 */
+    public static void hide(Context ctx) {
+        if (ctx == null) {
+            return;
+        }
+        try {
+            NotificationManager nm = (NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(NOTIF_ID);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 按同机实测的结构拼 param_v2 JSON。 */
+    private static String buildParam(Context ctx, String title, String content) {
+        String c = content == null ? "" : content;
+        // 岛里的小标题（AOD / bigIsland 上的短标题）：取标题前 6 个字
+        String shortTitle = title.length() > 6 ? title.substring(0, 6) + "…" : title;
+        String ticker = shortTitle + " · " + title;
+
+        StringBuilder sb = new StringBuilder(512);
+        sb.append("{\"param_v2\":{");
+        sb.append("\"protocol\":1,");
+        sb.append("\"business\":\"tf_manager_live\",");
+        sb.append("\"updatable\":true,");
+        sb.append("\"enableFloat\":false,");
+        sb.append("\"ticker\":").append(js(ticker)).append(",");
+        sb.append("\"aodTitle\":").append(js(shortTitle)).append(",");
+        sb.append("\"param_island\":{");
+        sb.append("\"islandProperty\":1,");
+        sb.append("\"bigIslandArea\":{\"imageTextInfoLeft\":{");
+        sb.append("\"type\":1,");
+        sb.append("\"picInfo\":{\"type\":1,\"pic\":\"miui.focus.pic_icon\"},");
+        sb.append("\"textInfo\":{\"title\":").append(js(shortTitle)).append("}}},");
+        sb.append("\"smallIslandArea\":{\"picInfo\":{\"type\":1,\"pic\":\"miui.focus.pic_icon\"}}");
+        sb.append("},");
+        sb.append("\"baseInfo\":{\"type\":2,\"title\":").append(js(title))
+                .append(",\"content\":").append(js(c)).append("}");
+        sb.append("}}");
+        return sb.toString();
+    }
+
+    /** 极简 JSON 字符串转义。 */
+    private static String js(String s) {
+        if (s == null) {
+            return "\"\"";
+        }
+        StringBuilder sb = new StringBuilder(s.length() + 16);
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            switch (ch) {
+                case '"':
+                    sb.append("\\\"");
+                    break;
+                case '\\':
+                    sb.append("\\\\");
+                    break;
+                case '\n':
+                    sb.append("\\n");
+                    break;
+                case '\r':
+                    sb.append("\\r");
+                    break;
+                case '\t':
+                    sb.append("\\t");
+                    break;
+                default:
+                    if (ch < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) ch));
+                    } else {
+                        sb.append(ch);
+                    }
+            }
+        }
+        sb.append('"');
+        return sb.toString();
+    }
+}
