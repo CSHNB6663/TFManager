@@ -5035,7 +5035,14 @@ public class MainActivity extends Activity {
                         cs.close();
                     }
                 }
+                boolean realExists = false;
                 if (real != null && !real.isEmpty()) {
+                    // DATA 可能指向已不存在的路径（QQ 移动过/清理过），先确认
+                    String ex = Shell.execSync("test -e " + Shell.quote(real)
+                            + " && echo __OK__ || echo __NO__", 8000);
+                    realExists = ex != null && ex.contains("__OK__");
+                }
+                if (realExists) {
                     java.io.File f = new java.io.File(real);
                     final String dir = f.getParent();
                     final String fn = f.getName();
@@ -5057,7 +5064,69 @@ public class MainActivity extends Activity {
                 }
             } catch (Throwable ignored) {
             }
-            // 拿不到真实路径：直接进文件管理，打开「最近定位」所在栏，让用户自己找
+            // 拿不到真实路径（QQ/微信的 content:// 在 Android 11+ 查不到 DATA）：
+            // 用 DISPLAY_NAME 在 QQ 常见目录 + 内部存储里 find，找到就定位并选中。
+            final String fname = name;
+            if (fname != null && fname.length() > 0) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String found = null;
+                        try {
+                            String safe = fname.replace("'", "").replace("\\", "");
+                            String qn = "'" + safe + "'";
+                            String[] dirs = {
+                                    "/storage/emulated/0/Android/data/com.tencent.mobileqq/Tencent/QQfile_recv",
+                                    "/storage/emulated/0/Tencent/QQfile_recv",
+                                    "/storage/emulated/0/Android/data/com.tencent.mobileqq",
+                                    "/storage/emulated/0/Android/data/com.tencent.mm",
+                                    "/storage/emulated/0/Download"
+                            };
+                            for (int i = 0; i < dirs.length && found == null; i++) {
+                                String out = Shell.execSync("find " + Shell.quote(dirs[i])
+                                        + " -maxdepth 3 -name " + qn
+                                        + " 2>/dev/null | head -1", 15000);
+                                if (out != null && out.trim().length() > 0) {
+                                    found = out.trim().split("\n")[0].trim();
+                                }
+                            }
+                            if (found == null) {
+                                String out = Shell.execSync(
+                                        "find /storage/emulated/0 -maxdepth 6 -name " + qn
+                                                + " 2>/dev/null | head -1", 30000);
+                                if (out != null && out.trim().length() > 0) {
+                                    found = out.trim().split("\n")[0].trim();
+                                }
+                            }
+                        } catch (Throwable t) {
+                            AppLog.log("VIEW", "文件搜索定位失败", t);
+                        }
+                        final String hit = found;
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    ensureFiles();
+                                    if (hit != null) {
+                                        java.io.File hf = new java.io.File(hit);
+                                        if (mFiles != null) {
+                                            mFiles.activePane().revealExternalFile(
+                                                    hf.getParent(), hf.getName());
+                                        }
+                                        toastLong("已定位到 " + hf.getName());
+                                        return;
+                                    }
+                                    selectTab(1);
+                                    toastLong("未找到 " + fname + "，已打开文件管理");
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        });
+                    }
+                }, "view-find").start();
+                return;
+            }
+            // 连文件名也拿不到：直接进文件管理
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
