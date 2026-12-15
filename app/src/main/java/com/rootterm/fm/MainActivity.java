@@ -1207,6 +1207,61 @@ public class MainActivity extends Activity {
         mHomeMem = (TextView) memCard.getChildAt(0);
         mHomeMemSub = (TextView) memCard.getChildAt(1);
 
+        // 工具入口卡：把「设置 → 工具」里的常用功能提到首页
+        page.addView(homeSectionLabel("工具"), sectionLp());
+        MiuixCard toolsCard = MiuixCard.create(this);
+        toolsCard.radiusDp(MiuixTheme.RADIUS_CARD);
+        toolsCard.paddingDp(0, 0, 0, 0);
+        LinearLayout toolsBox = new LinearLayout(this);
+        toolsBox.setOrientation(LinearLayout.VERTICAL);
+        toolsCard.addView(toolsBox, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams toolsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toolsLp.topMargin = dp(10);
+        page.addView(toolsCard, toolsLp);
+
+        toolsBox.addView(makeActionRow("ic_file_archive", "APK 备份",
+                "勾选应用，备份其 APK 到下载目录", new Runnable() {
+                    @Override
+                    public void run() {
+                        openPanel(new AppManagerPanel(MainActivity.this, true),
+                                "选择要备份的应用");
+                    }
+                }));
+        toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_apk", "应用管理器",
+                "冻结 / 清数据 / 卸载 / APK 备份", new Runnable() {
+                    @Override
+                    public void run() {
+                        openPanel(new AppManagerPanel(MainActivity.this, false), "应用管理器");
+                    }
+                }));
+        toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_nav_folder", "全盘文件搜索",
+                "按文件名搜索内部存储或全盘", new Runnable() {
+                    @Override
+                    public void run() {
+                        showSearchPanel();
+                    }
+                }));
+        toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_link", "局域网文件服务",
+                "电脑浏览器访问手机文件（HTTP）", new Runnable() {
+                    @Override
+                    public void run() {
+                        showLanServerDialog();
+                    }
+                }));
+        toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_archive", "回收站",
+                "恢复或彻底删除已删除文件", new Runnable() {
+                    @Override
+                    public void run() {
+                        showTrash();
+                    }
+                }));
+
         // 设备信息卡：设备名 / 内核版本 / 系统版本（coui 卡片组件）
         MiuixCard devCardView = new MiuixCard(this);
         devCardView.radiusDp(MiuixTheme.RADIUS_CARD);
@@ -1284,6 +1339,14 @@ public class MainActivity extends Activity {
         wrap.addView(sv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return wrap;
+    }
+
+    /** 首页版块标题的外边距（统一 18dp 上边距）。 */
+    private LinearLayout.LayoutParams sectionLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(18);
+        return lp;
     }
 
     /** 首页版块小标题。 */
