@@ -80,38 +80,30 @@ public final class AppDataPicker {
                     PackageManager pm = app.getPackageManager();
                     List<ApplicationInfo> apps = pm.getInstalledApplications(0);
 
-                    // ---- 先拿 user 列表（一次 shell）----
-                    List<String> users = new ArrayList<String>();
-                    String usersOut = Shell.execSync("ls /data/user 2>/dev/null", 8000);
-                    if (usersOut != null) {
-                        for (String uRaw : usersOut.trim().split("\\s+")) {
-                            if (!uRaw.isEmpty()) {
-                                users.add(uRaw);
-                            }
+                    // ---- 诊断设备真实数据布局（一次 shell，便宜，写入日志）----
+                    try {
+                        String dbg = Shell.execSync(
+                                "echo USERS:[$(ls /data/user 2>/dev/null | tr '\n' ',')]; "
+                                + "echo U0CNT=$(ls /data/user/0 2>/dev/null | wc -l); "
+                                + "echo DDCNT=$(ls /data/data 2>/dev/null | wc -l); "
+                                + "echo U0HEAD:[$(ls /data/user/0 2>/dev/null | head -5 | tr '\n' ',')]; "
+                                + "echo DDHEAD:[$(ls /data/data 2>/dev/null | head -5 | tr '\n' ',')]; "
+                                + "echo QQDIR:[$(dumpsys package com.tencent.mobileqq 2>/dev/null | grep -i -m1 dataDir | tr -d ' ')]", 15000);
+                        if (dbg != null) {
+                            AppLog.log("APPS", dbg.replace('\n', ' '));
                         }
-                    }
-                    if (users.isEmpty()) {
-                        users.add("0");
+                    } catch (Throwable dbgT) {
+                        AppLog.log("APPS", "布局诊断失败", dbgT);
                     }
 
-                    // ---- 收集应用信息 + 候选路径 ----
+                    // ---- 全量列出所有已安装应用（PackageManager 是权威来源）----
                     // 之前的教训：
-                    //  1) 只信 PackageManager.dataDir → 有些包目录从未创建（com.xiaomi.scanner）
-                    //  2) 只信 ls /data/user/0 → 这台设备 root 下只扫到 3 个目录，
-                    //     其余应用数据其实在别处（/data/data/<pkg> 或其它 user）
-                    // 正确做法：候选路径全部列出，一次 shell 批量 [ -d ] 探测存在性，
-                    // 三个来源取交集：PackageManager + /data/data + /data/user/*
-                    final List<String> recLabel = new ArrayList<String>();
-                    final List<String> recPkg = new ArrayList<String>();
-                    final List<String> recDataDir = new ArrayList<String>();
-                    final List<android.graphics.drawable.Drawable> recIcon =
-                            new ArrayList<android.graphics.drawable.Drawable>();
-                    final List<Boolean> recSys = new ArrayList<Boolean>();
-
-                    // path -> 应用序号（候选去重）
-                    java.util.LinkedHashMap<String, Integer> candMap =
-                            new java.util.LinkedHashMap<String, Integer>();
-
+                    //  v6.4.78 只信 ls /data/user/0 扫描 → 这台设备只扫到 3 个目录，
+                    //   列表只剩本应用（谷歌框架/小米AI服务因隐藏系统应用不可见）
+                    //  v6.4.79 多来源 [ -d ] 探测 → 仍只有本应用命中，说明其它应用
+                    //   数据目录确实不在 /data/user/0、/data/data 这两个常见位置。
+                    // 先把列表恢复全量；路径直接用 PackageManager.dataDir，
+                    // 点进去若不存在，点击时会有探测 + /data/data 备选兜底。
                     for (ApplicationInfo ai : apps) {
                         String label;
                         try {
@@ -125,97 +117,13 @@ public final class AppDataPicker {
                         } catch (Throwable ignored) {
                             icon = pm.getApplicationIcon("android");
                         }
-                        String dataDir = ai.dataDir == null ? "" : ai.dataDir;
-                        int idx = recLabel.size();
-                        recLabel.add(label);
-                        recPkg.add(ai.packageName);
-                        recDataDir.add(dataDir);
-                        recIcon.add(icon);
-                        recSys.add((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
-
-                        if (!dataDir.isEmpty() && !candMap.containsKey(dataDir)) {
-                            candMap.put(dataDir, idx);
-                        }
-                        String dd = "/data/data/" + ai.packageName;
-                        if (!candMap.containsKey(dd)) {
-                            candMap.put(dd, idx);
-                        }
-                        for (String u : users) {
-                            String up = "/data/user/" + u + "/" + ai.packageName;
-                            if (!candMap.containsKey(up)) {
-                                candMap.put(up, idx);
-                            }
-                        }
+                        boolean isSys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+                        String path = (ai.dataDir == null || ai.dataDir.isEmpty())
+                                ? "/data/user/0/" + ai.packageName
+                                : ai.dataDir;
+                        items.add(new Item(icon, label, ai.packageName, path, 0, isSys));
                     }
-
-                    // ---- 写候选清单到缓存文件，一次 shell 批量探测存在性 ----
-                    java.util.HashSet<String> existing = new java.util.HashSet<String>();
-                    try {
-                        java.io.File candFile = new java.io.File(
-                                app.getCacheDir(), "appdata-cand.txt");
-                        java.io.FileWriter fw = new java.io.FileWriter(candFile);
-                        try {
-                            for (String cp : candMap.keySet()) {
-                                fw.write(cp);
-                                fw.write("\n");
-                            }
-                        } finally {
-                            fw.close();
-                        }
-                        String probe = Shell.execSync(
-                                "while IFS= read -r p; do [ -d \"$p\" ] && echo \"$p\"; done < "
-                                        + Shell.quote(candFile.getAbsolutePath()), 25000);
-                        if (probe != null) {
-                            for (String p2 : probe.trim().split("\n")) {
-                                if (!p2.trim().isEmpty()) {
-                                    existing.add(p2.trim());
-                                }
-                            }
-                        }
-                        candFile.delete();
-                    } catch (Throwable t2) {
-                        AppLog.log("APPS", "批量探测失败", t2);
-                    }
-
-                    // ---- 生成条目：优先 dataDir，其次 /data/user/0/<pkg>，再 /data/data/<pkg> ----
-                    for (int idx = 0; idx < recPkg.size(); idx++) {
-                        String pkg = recPkg.get(idx);
-                        String dataDir = recDataDir.get(idx);
-                        String label = recLabel.get(idx);
-                        android.graphics.drawable.Drawable icon = recIcon.get(idx);
-                        boolean isSys = recSys.get(idx).booleanValue();
-
-                        String primary = null;
-                        if (!dataDir.isEmpty() && existing.contains(dataDir)) {
-                            primary = dataDir;
-                        }
-                        String u0 = "/data/user/0/" + pkg;
-                        if (primary == null && existing.contains(u0)) {
-                            primary = u0;
-                        }
-                        String dd = "/data/data/" + pkg;
-                        if (primary == null && existing.contains(dd)) {
-                            primary = dd;
-                        }
-                        if (primary == null) {
-                            continue;   // 没有任何真实数据目录，不列
-                        }
-                        items.add(new Item(icon, label, pkg, primary, 0, isSys));
-                        for (String u : users) {
-                            if ("0".equals(u)) {
-                                continue;
-                            }
-                            String up = "/data/user/" + u + "/" + pkg;
-                            if (existing.contains(up)) {
-                                items.add(new Item(icon, label, pkg, up,
-                                        Integer.parseInt(u), isSys));
-                            }
-                        }
-                    }
-                    AppLog.log("APPS", "apps=" + recPkg.size()
-                            + " cand=" + candMap.size()
-                            + " exist=" + existing.size()
-                            + " items=" + items.size());
+                    AppLog.log("APPS", "apps=" + apps.size() + " items=" + items.size());
                 } catch (Throwable t) {
                     AppLog.log("APPS", "枚举失败", t);
                 }
@@ -408,7 +316,28 @@ public final class AppDataPicker {
             @Override
             public void onClick(View v) {
                 d.dismiss();
-                panel.navigateTo(e.path);
+                // 探测：不存在时自动尝试 /data/data/<pkg>
+                String probe = Shell.execSync(
+                        "ls " + Shell.quote(e.path) + " >/dev/null 2>&1 && echo __OK__ || echo __NO__",
+                        10000);
+                if (probe != null && probe.contains("__OK__")) {
+                    panel.navigateTo(e.path);
+                    return;
+                }
+                String alt = "/data/data/" + e.pkg;
+                String altProbe = Shell.execSync(
+                        "ls " + Shell.quote(alt) + " >/dev/null 2>&1 && echo __OK__ || echo __NO__",
+                        10000);
+                if (altProbe != null && altProbe.contains("__OK__")) {
+                    android.widget.Toast.makeText(c,
+                            "已切换到实际路径 " + alt,
+                            android.widget.Toast.LENGTH_LONG).show();
+                    panel.navigateTo(alt);
+                    return;
+                }
+                android.widget.Toast.makeText(c,
+                        "无法读取 " + e.path + "\n已尝试 " + alt,
+                        android.widget.Toast.LENGTH_LONG).show();
             }
         });
 
