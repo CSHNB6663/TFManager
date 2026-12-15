@@ -35,10 +35,23 @@ public final class XiaomiIsland {
         show(ctx, "default", title, content);
     }
 
-    /** 显示/更新超级岛。owner 用来区分来源（music / term / lan / zip / apk / search）。 */
+    /** 显示/更新超级岛（无进度条）。 */
     public static void show(Context ctx, String owner, String title, String content) {
+        show(ctx, owner, title, content, -1);
+    }
+
+    /**
+     * 显示/更新超级岛，可带进度条。
+     *
+     * @param progress 0~100 视作进度；-1 表示不显示进度条
+     */
+    public static void show(Context ctx, String owner, String title, String content,
+                            int progress) {
         if (ctx == null || title == null || title.length() == 0) {
             return;
+        }
+        if (progress > 100) {
+            progress = 100;
         }
         sOwner = owner;
         try {
@@ -68,13 +81,10 @@ public final class XiaomiIsland {
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .setCategory(Notification.CATEGORY_SERVICE);
 
-            Bundle extra = new Bundle();
-            extra.putBoolean("android.requestPromotedOngoing", true);
-            extra.putString(KEY_PARAM, buildParam(ctx, title, content));
-
-            Bundle pics = new Bundle();
-            pics.putParcelable(PIC_KEY, icon);
-            extra.putBundle(KEY_PICS, pics);
+            if (progress >= 0) {
+                b.setProgress(100, progress, false);
+                applyProgressStyle(b, progress);
+            }
 
             // Android 16 的短关键文本（系统提升到超级岛时用于角标文案）
             try {
@@ -85,7 +95,7 @@ public final class XiaomiIsland {
             } catch (Throwable ignored) {
             }
 
-            b.addExtras(extra);
+            b.addExtras(extrasFor(ctx, title, content));
 
             // 记录系统的「实时动态」授权状态，便于排查
             try {
@@ -100,6 +110,42 @@ public final class XiaomiIsland {
         } catch (Throwable t) {
             AppLog.log("ISLAND", "超级岛通知失败", t);
         }
+    }
+
+    /** Android 16 的 Notification.ProgressStyle（岛上的进度条），用反射避免旧系统校验失败。 */
+    private static void applyProgressStyle(Notification.Builder b, int progress) {
+        try {
+            Class<?> psCls = Class.forName("android.app.Notification$ProgressStyle");
+            Object ps = psCls.getConstructor().newInstance();
+            psCls.getMethod("setProgress", int.class).invoke(ps, progress);
+            psCls.getMethod("setProgressIndeterminate", boolean.class).invoke(ps, false);
+            psCls.getMethod("setStyledByProgress", boolean.class).invoke(ps, true);
+
+            Class<?> segCls = Class.forName("android.app.Notification$ProgressStyle$Segment");
+            Object seg = segCls.getConstructor(int.class).newInstance(100);
+            segCls.getMethod("setColor", int.class).invoke(seg, 0xFF3482FF);
+
+            java.util.List<Object> segs = java.util.Collections.singletonList(seg);
+            psCls.getMethod("setProgressSegments", java.util.List.class).invoke(ps, segs);
+
+            Notification.Builder.class.getMethod("setStyle", Notification.Style.class)
+                    .invoke(b, ps);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 构造超级岛需要的 extras（也供媒体通知复用）。 */
+    public static Bundle extrasFor(Context ctx, String title, String content) {
+        Bundle extra = new Bundle();
+        extra.putBoolean("android.requestPromotedOngoing", true);
+        extra.putString(KEY_PARAM, buildParam(ctx, title, content));
+        Bundle pics = new Bundle();
+        try {
+            pics.putParcelable(PIC_KEY, Icon.createWithResource(ctx, R.drawable.ic_notify));
+        } catch (Throwable ignored) {
+        }
+        extra.putBundle(KEY_PICS, pics);
+        return extra;
     }
 
     /** 关掉超级岛（无 owner 归属）。 */

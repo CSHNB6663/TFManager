@@ -2118,7 +2118,17 @@ public class FileBrowserPanel extends LinearLayout {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final boolean ok = Archiver.zip(new String[]{e.path}, dest);
+                final boolean ok = Archiver.zip(new String[]{e.path}, dest,
+                        new Archiver.Progress() {
+                            @Override
+                            public void onProgress(int percent) {
+                                try {
+                                    XiaomiIsland.show(getContext(), "zip", "压缩中…",
+                                            e.name, percent);
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        });
                 postUi(new Runnable() {
                     @Override
                     public void run() {
@@ -3248,7 +3258,16 @@ public class FileBrowserPanel extends LinearLayout {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final boolean ok = Archiver.zip(src, dest);
+                final boolean ok = Archiver.zip(src, dest, new Archiver.Progress() {
+                    @Override
+                    public void onProgress(int percent) {
+                        try {
+                            XiaomiIsland.show(getContext(), "zip",
+                                    "压缩 " + src.length + " 项…", dest, percent);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
                 postUi(new Runnable() {
                     @Override
                     public void run() {

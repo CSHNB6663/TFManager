@@ -185,6 +185,10 @@ public final class MusicPlayer {
             XiaomiIsland.hide(appCtx, "music");
         } catch (Throwable ignored) {
         }
+        try {
+            stopIslandTicker();
+        } catch (Throwable ignored) {
+        }
     }
 
     // ------------------------------------------------------------ 内部
@@ -303,6 +307,14 @@ public final class MusicPlayer {
     }
 
     private void notifyState() {
+        try {
+            if (isPlaying()) {
+                startIslandTicker();
+            } else {
+                stopIslandTicker();
+            }
+        } catch (Throwable ignored) {
+        }
         if (mListener != null) {
             try {
                 mListener.onStateChanged();
@@ -396,6 +408,51 @@ public final class MusicPlayer {
         }
     }
 
+    private final android.os.Handler mTickHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable mTickRun = new Runnable() {
+        @Override
+        public void run() {
+            if (isPlaying()) {
+                updateIsland();
+                mTickHandler.postDelayed(this, 1000);
+            }
+        }
+    };
+
+    private void startIslandTicker() {
+        mTickHandler.removeCallbacks(mTickRun);
+        mTickHandler.postDelayed(mTickRun, 1000);
+    }
+
+    private void stopIslandTicker() {
+        mTickHandler.removeCallbacks(mTickRun);
+    }
+
+    /** 刷新超级岛：歌名 + 播放状态 + 进度百分比。 */
+    private void updateIsland() {
+        try {
+            if (appCtx == null) {
+                return;
+            }
+            File cur = current();
+            if (cur == null) {
+                return;
+            }
+            String[] sp = splitName(cur.getName());
+            String artist = sp[0] == null ? "" : sp[0];
+            int dur = duration();
+            int pos = position();
+            int pct = dur > 0 ? Math.min(100, Math.max(0, pos * 100 / dur)) : -1;
+            XiaomiIsland.show(appCtx, "music", cleanName(cur.getName()),
+                    isPlaying()
+                            ? (artist.length() > 0 ? artist + " · 正在播放" : "正在播放")
+                            : "已暂停",
+                    isPlaying() ? pct : -1);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void postNotification() {
         if (appCtx == null) {
             return;
@@ -447,18 +504,28 @@ public final class MusicPlayer {
                 }
             }
 
-            nm.notify(NOTIF_ID, b.build());
-
-            // 超级岛：歌名 + 播放状态
+            // 媒体通知也挂上焦点通知 extras：HyperOS 的超级岛媒体卡片走的是媒体通知
             try {
-                String[] sp = splitName(cur.getName());
-                String artist = sp[0] == null ? "" : sp[0];
-                XiaomiIsland.show(appCtx, "music", cleanName(cur.getName()),
-                        isPlaying()
-                                ? (artist.length() > 0 ? artist + " · 正在播放" : "正在播放")
-                                : "已暂停");
+                String t = cleanName(cur.getName());
+                String[] sp2 = splitName(cur.getName());
+                String artist2 = sp2[0] == null ? "" : sp2[0];
+                String sub = isPlaying()
+                        ? (artist2.length() > 0 ? artist2 + " · 正在播放" : "正在播放")
+                        : "已暂停";
+                b.addExtras(XiaomiIsland.extrasFor(appCtx, t, sub));
+                try {
+                    java.lang.reflect.Method m = android.app.Notification.Builder.class
+                            .getMethod("setShortCriticalText", CharSequence.class);
+                    m.invoke(b, t.length() > 6 ? t.substring(0, 6) : t);
+                } catch (Throwable ignored) {
+                }
             } catch (Throwable ignored) {
             }
+
+            nm.notify(NOTIF_ID, b.build());
+
+            // 超级岛：歌名 + 播放状态 + 播放进度
+            updateIsland();
         } catch (Throwable t) {
             AppLog.log("PLAY", "通知失败", t);
         }

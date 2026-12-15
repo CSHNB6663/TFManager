@@ -34,7 +34,19 @@ public final class Archiver {
      * <p>条目名以「源路径自身的名字」为根：源 {@code /a/b/c} 时，目录条目为
      * {@code c/}，其下文件为 {@code c/...}。空目录也会写入一个以 / 结尾的条目。</p>
      */
+    /** 打包进度回调（0-100）。 */
+    public interface Progress {
+        void onProgress(int percent);
+    }
+
     public static boolean zip(String[] sources, String destZipFile) {
+        return zip(sources, destZipFile, null);
+    }
+
+    /**
+     * 把 sources 中的每个文件 / 目录打包进 destZipFile；cb 非空时按文件数回调进度。
+     */
+    public static boolean zip(String[] sources, String destZipFile, Progress cb) {
         if (sources == null || sources.length == 0
                 || destZipFile == null || destZipFile.length() == 0) {
             AppLog.log(TAG, "zip 参数无效");
@@ -42,6 +54,27 @@ public final class Archiver {
         }
         ZipOutputStream zos = null;
         try {
+            // 先估文件总数（用于进度）
+            int total = 0;
+            for (int i = 0; i < sources.length; i++) {
+                File f = new File(sources[i]);
+                if (f.isDirectory()) {
+                    List<File> tmp = new ArrayList<File>();
+                    collectAll(f, tmp);
+                    for (int j = 0; j < tmp.size(); j++) {
+                        if (tmp.get(j).isFile()) {
+                            total++;
+                        }
+                    }
+                } else {
+                    total++;
+                }
+            }
+            if (total <= 0) {
+                total = 1;
+            }
+            int done = 0;
+
             zos = new ZipOutputStream(new FileOutputStream(destZipFile));
             for (int i = 0; i < sources.length; i++) {
                 File src = new File(sources[i]);
@@ -51,7 +84,6 @@ public final class Archiver {
                 }
                 String root = src.getName();
                 if (root.length() == 0) {
-                    // 源是文件系统根，无名字可用
                     AppLog.log(TAG, "zip 源名称为空: " + src.getAbsolutePath());
                     return false;
                 }
@@ -71,10 +103,18 @@ public final class Archiver {
                             addZipEntry(zos, new ZipEntry(name));
                         } else {
                             writeFileToZip(zos, f, new ZipEntry(name));
+                            done++;
+                            if (cb != null) {
+                                cb.onProgress(done * 100 / total);
+                            }
                         }
                     }
                 } else {
                     writeFileToZip(zos, src, new ZipEntry(root));
+                    done++;
+                    if (cb != null) {
+                        cb.onProgress(done * 100 / total);
+                    }
                 }
             }
             zos.close();

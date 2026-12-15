@@ -543,6 +543,12 @@ public class AppManagerPanel extends LinearLayout {
                     } catch (Throwable e) {
                         AppLog.log("APKMGR", "备份失败: " + p, e);
                     }
+                    try {
+                        int pct = (i + 1) * 100 / pkgs.size();
+                        XiaomiIsland.show(mCtx, "apk", "APK 备份中 " + (i + 1) + "/" + pkgs.size(),
+                                p, pct);
+                    } catch (Throwable ignored) {
+                    }
                 }
                 final int done = ok;
                 mHandler.post(new Runnable() {
