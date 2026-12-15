@@ -21,6 +21,7 @@ import com.miuix.pref.MiuixPreference;
 import com.miuix.ui.MiuixCard;
 import com.miuix.ui.MiuixTheme;
 import com.miuix.window.MiuixWindow;
+import com.rootterm.fm.AppLog;
 import com.rootterm.fm.ThemeColors;
 import com.rootterm.fm.UiConfig;
 
@@ -37,6 +38,20 @@ import java.util.Locale;
 public class FastbootPanel extends LinearLayout {
 
     private static final String OUT_BACKUP = "/sdcard/Download";
+
+    /** 基带 / IMEI 相关的重要分区：刷坏会丢信号、丢 IMEI。 */
+    private static final String[] BASEBAND_PARTS = {
+            "modem", "modem_a", "modem_b",
+            "modemst1", "modemst2",
+            "fsg", "fsc",
+            "nvram", "nvdata", "nvdata_b", "nvcfg",
+            "persist", "persistbak",
+            "radio",
+    };
+    /** 自动基带备份的落盘目录。 */
+    private static final String BASEBAND_DIR = "/sdcard/Download/TF基带备份";
+    /** 本次连接是否已经做过基带备份（一次连接只做一次）。 */
+    private boolean basebandBackedUp = false;
 
     private final Context ctx;
     private final UsbManager usb;
@@ -372,6 +387,7 @@ public class FastbootPanel extends LinearLayout {
                     final String info = dev.info();
                     session = dev;
                     device = d;
+                    basebandBackedUp = false;
                     post(new Runnable() {
                         @Override
                         public void run() {
@@ -400,6 +416,7 @@ public class FastbootPanel extends LinearLayout {
     }
 
     private void closeSession() {
+        basebandBackedUp = false;
         if (session != null) {
             try {
                 session.close();
@@ -694,6 +711,7 @@ public class FastbootPanel extends LinearLayout {
         warn.setText("即将把\n" + img.getAbsolutePath() + "\n（" + human(img.length())
                 + "）\n\n写入对方设备的分区  " + part + "\n\n"
                 + "· 刷错分区会导致对方设备无法开机\n"
+                + "· 刷写前会自动尝试备份基带分区\n"
                 + "· 过程中不要拔线、不要压到数据线\n"
                 + "· 此操作不可撤销");
         warn.setTextSize(12f);
@@ -916,6 +934,7 @@ public class FastbootPanel extends LinearLayout {
                 + "（" + human(p.size) + "）。\n\n"
                 + "· 刷错分区会导致对方设备无法开机\n"
                 + "· 请确认镜像与分区匹配，并已提前备份\n"
+                + "· 刷写前会自动尝试备份基带分区（modem/modemst1/modemst2/fsg/fsc/nvdata/persist）\n"
                 + "· 过程中不要拔线\n\n此操作不可撤销。");
         warn.setTextSize(12f);
         warn.setTextColor(0xFFC0392B);
@@ -974,7 +993,54 @@ public class FastbootPanel extends LinearLayout {
         return best == null ? "" : best.getAbsolutePath();
     }
 
+    /** 基带分区总大小超过这个值就先问用户要不要备份。 */
+    private static final long BASEBAND_ASK_BYTES = 100L * 1024 * 1024;
+
     private void doFlash(final FastbootHost.Part p, final File img) {
+        long bb = basebandTotalSize();
+        if (!basebandBackedUp && bb > BASEBAND_ASK_BYTES) {
+            MiuixWindow.builder(ctx)
+                    .title("要备份基带吗？")
+                    .message("基带重要分区共约 " + human(bb) + "：\n"
+                            + "modem / modemst1 / modemst2 / fsg / fsc / nvdata / persist …\n\n"
+                            + "备份可防刷坏后丢 IMEI、没信号，但要花点时间和空间，"
+                            + "存到 /sdcard/Download/TF基带备份/")
+                    .positive("备份并刷写", new MiuixWindow.OnAction() {
+                        @Override
+                        public void onClick(android.app.Dialog d) {
+                            doFlashGo(p, img, true);
+                        }
+                    })
+                    .negative("跳过备份", new MiuixWindow.OnAction() {
+                        @Override
+                        public void onClick(android.app.Dialog d) {
+                            doFlashGo(p, img, false);
+                        }
+                    })
+                    .show();
+            return;
+        }
+        doFlashGo(p, img, true);
+    }
+
+    /** 基带分区总大小（从分区表里的 partition-size 累加）。 */
+    private long basebandTotalSize() {
+        long total = 0;
+        for (int i = 0; i < BASEBAND_PARTS.length; i++) {
+            String n = BASEBAND_PARTS[i];
+            for (int j = 0; j < parts.size(); j++) {
+                if (n.equals(parts.get(j).name)) {
+                    if (parts.get(j).size > 0) {
+                        total += parts.get(j).size;
+                    }
+                    break;
+                }
+            }
+        }
+        return total;
+    }
+
+    private void doFlashGo(final FastbootHost.Part p, final File img, final boolean doBackup) {
         final TextView status = new TextView(ctx);
         status.setText("正在下载镜像到设备…");
         status.setTextSize(12.5f);
@@ -1005,6 +1071,26 @@ public class FastbootPanel extends LinearLayout {
             @Override
             public void run() {
                 try {
+                    // 刷写前自动备份基带分区（一次连接只做一次）；用户选了跳过就不备份
+                    if (!doBackup) {
+                        basebandBackedUp = true;
+                    }
+                    if (doBackup && !basebandBackedUp) {
+                        post(new Runnable() {
+                            @Override
+                            public void run() {
+                                status.setText("正在自动备份基带分区…");
+                            }
+                        });
+                        final String bbInfo = backupBaseband();
+                        AppLog.log("FB", "基带备份: " + bbInfo);
+                        post(new Runnable() {
+                            @Override
+                            public void run() {
+                                status.setText(bbInfo);
+                            }
+                        });
+                    }
                     session.flash(p.name, img, new FastbootHost.Progress() {
                         @Override
                         public void onProgress(long done, long total, String msg) {
@@ -1042,6 +1128,74 @@ public class FastbootPanel extends LinearLayout {
     }
 
     // ---------------------------------------------------------------- 备份
+
+    /** 分区表里是否有这个分区（没扫过列表时返回 false）。 */
+    private boolean hasPart(String name) {
+        for (int i = 0; i < parts.size(); i++) {
+            if (name.equals(parts.get(i).name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 刷写前自动尝试备份基带分区（modem / modemst1 / modemst2 / fsg / fsc /
+     * nvdata / nvcfg / persist …）到 {@code /sdcard/Download/TF基带备份/<时间>/}。
+     *
+     * <p>fastboot 标准协议没有「读分区」，各家 bootloader 只有扩展命令。
+     * 第一个分区读不回来就直接放弃（说明不支持），不去白等超时。</p>
+     *
+     * @return 结果文案（显示在刷写进度里）
+     */
+    private String backupBaseband() {
+        basebandBackedUp = true;
+        if (session == null) {
+            return "基带备份：未连接设备";
+        }
+        int present = 0;
+        for (int i = 0; i < BASEBAND_PARTS.length; i++) {
+            if (hasPart(BASEBAND_PARTS[i])) {
+                present++;
+            }
+        }
+        if (present == 0) {
+            return "基带备份：设备分区表里没找到基带分区（可先点「扫描分区」）";
+        }
+        File dir = new File(BASEBAND_DIR, stamp());
+        int ok = 0;
+        for (int i = 0; i < BASEBAND_PARTS.length; i++) {
+            String name = BASEBAND_PARTS[i];
+            if (!hasPart(name)) {
+                continue;
+            }
+            File out = new File(dir, name + ".img");
+            try {
+                if (!dir.isDirectory()) {
+                    dir.mkdirs();
+                }
+                session.readPartition(name, out, null);
+                ok++;
+                AppLog.log("FB", "基带备份成功: " + name + " → " + out.getAbsolutePath());
+            } catch (Throwable t) {
+                AppLog.log("FB", "基带备份失败: " + name, t);
+                if (ok == 0) {
+                    // 第一个就失败 → bootloader 不支持读回，别浪费时间
+                    return "该 bootloader 不支持读回分区，基带备份已跳过（可改用本机 root 模式 dd 备份）";
+                }
+            }
+        }
+        if (ok > 0) {
+            return "基带已备份 " + ok + " 个 → " + dir.getAbsolutePath();
+        }
+        return "基带备份：没有可备份的分区";
+    }
+
+    private static String stamp() {
+        java.text.SimpleDateFormat f =
+                new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US);
+        return f.format(new java.util.Date());
+    }
 
     // ---------------------------------------------------------------- 重启
 

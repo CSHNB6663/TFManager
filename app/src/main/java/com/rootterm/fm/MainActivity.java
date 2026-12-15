@@ -1246,6 +1246,14 @@ public class MainActivity extends Activity {
                     }
                 }));
         toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_dir", "存储分析",
+                "大文件排行 / 重复文件 / 空目录清理", new Runnable() {
+                    @Override
+                    public void run() {
+                        showStoragePanel();
+                    }
+                }));
+        toolsBox.addView(lightLine());
         toolsBox.addView(makeActionRow("ic_file_archive", "回收站",
                 "恢复或彻底删除已删除文件", new Runnable() {
                     @Override
@@ -2424,6 +2432,13 @@ public class MainActivity extends Activity {
                         showLanServerDialog();
                     }
                 });
+        tools.iconClickRow(resId("ic_file_dir"), C_ACCENT,
+                "存储分析", "大文件排行 / 重复文件 / 空目录清理", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showStoragePanel();
+                    }
+                });
         tools.iconClickRow(resId("ic_nav_home"), C_ACCENT,
                 "回收站", "恢复或彻底删除已删除文件", "", new MiuixPreference.OnClick() {
                     @Override
@@ -2954,6 +2969,30 @@ public class MainActivity extends Activity {
             }
         });
         openPanel(sp, "全盘文件搜索");
+    }
+
+    /** 存储分析面板：大文件排行 / 重复文件 / 空目录清理。 */
+    private void showStoragePanel() {
+        StoragePanel sp = new StoragePanel(this, new StoragePanel.Listener() {
+            @Override
+            public void onPick(String path) {
+                try {
+                    if (mPanelDialog != null) {
+                        mPanelDialog.dismiss();
+                    }
+                    selectTab(TAB_FILES);
+                    final int slash = path == null ? -1 : path.lastIndexOf('/');
+                    if (slash > 0 && mFiles != null) {
+                        mFiles.activePane().navigateTo(path.substring(0, slash));
+                    } else if (mFiles != null && path != null) {
+                        mFiles.activePane().navigateTo(path);
+                    }
+                } catch (Throwable t) {
+                    AppLog.log("UI", "存储分析跳转失败", t);
+                }
+            }
+        });
+        openPanel(sp, "存储分析");
     }
 
     /** 局域网文件服务（HTTP）：显示地址，启停。 */

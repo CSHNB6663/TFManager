@@ -822,6 +822,8 @@ public class TerminalPanel extends LinearLayout {
 
     /** 最近一条命令（超级岛显示用）。 */
     private String lastCmd;
+    /** 本次命令输出了多少行（判断「无输出」）。 */
+    private int mOutCount;
 
     private void setRunning(boolean isRunning) {
         running = isRunning;
@@ -1258,12 +1260,14 @@ public class TerminalPanel extends LinearLayout {
     private void runOnce(String raw) {
         AppLog.log("SH", "run: " + raw);
         final String cmd = "cd " + Shell.quote(cwd) + " && " + raw;
+        mOutCount = 0;
         setRunning(true);
         Shell.exec(cmd, new Shell.Callback() {
             public void onStart() {
             }
 
             public void onLine(String line) {
+                mOutCount++;
                 printOutputLine(line);
             }
 
@@ -1273,6 +1277,9 @@ public class TerminalPanel extends LinearLayout {
                     printLine("[执行失败/超时]", UiConfig.ERROR);
                 } else if (exitCode != 0) {
                     printLine("[exit " + exitCode + "]", UiConfig.ERROR);
+                } else if (mOutCount == 0) {
+                    printLine("（这条命令没有输出——重定向到文件？）", UiConfig.TEXT_DIM);
+                    printLine("✓ 完成", 0xFF1E8E3E);
                 } else {
                     printLine("✓ 完成", 0xFF1E8E3E);
                 }
@@ -1294,6 +1301,7 @@ public class TerminalPanel extends LinearLayout {
             }
 
             public void onLine(String line) {
+                mOutCount++;
                 printOutputLine(line);
             }
 
