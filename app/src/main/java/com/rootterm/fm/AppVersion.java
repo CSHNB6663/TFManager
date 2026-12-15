@@ -7,8 +7,8 @@ public final class AppVersion {
      * 语义化版本编码：major*10000 + minor*100 + patch。
      * 例：4.0.1 → 40001，与更新源 tag（v4.0.1）的解析规则完全一致。
      */
-    public static final int CODE = 60492;
-    public static final String NAME = "6.4.92";
+    public static final int CODE = 60493;
+    public static final String NAME = "6.4.93";
 
     private AppVersion() {
     }

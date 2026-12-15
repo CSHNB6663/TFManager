@@ -29,6 +29,8 @@
 
     <!-- 状态栏常驻通知 + 开机自启 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 小米澎湃OS「实时动态 / 超级岛」需要：Android 16 的推广进行中通知权限 -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

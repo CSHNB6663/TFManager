@@ -67,7 +67,26 @@ public final class XiaomiIsland {
             pics.putParcelable(PIC_KEY, icon);
             extra.putBundle(KEY_PICS, pics);
 
+            // Android 16 的短关键文本（系统提升到超级岛时用于角标文案）
+            try {
+                java.lang.reflect.Method m = Notification.Builder.class
+                        .getMethod("setShortCriticalText", CharSequence.class);
+                String st = title.length() > 6 ? title.substring(0, 6) : title;
+                m.invoke(b, st);
+            } catch (Throwable ignored) {
+            }
+
             b.addExtras(extra);
+
+            // 记录系统的「实时动态」授权状态，便于排查
+            try {
+                java.lang.reflect.Method m = NotificationManager.class
+                        .getMethod("canPostPromotedNotifications");
+                Object ok = m.invoke(nm);
+                AppLog.log("ISLAND", "canPostPromotedNotifications=" + ok);
+            } catch (Throwable ignored) {
+            }
+
             nm.notify(NOTIF_ID, b.build());
         } catch (Throwable t) {
             AppLog.log("ISLAND", "超级岛通知失败", t);
