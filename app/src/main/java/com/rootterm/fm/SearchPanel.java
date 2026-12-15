@@ -324,6 +324,10 @@ public class SearchPanel extends LinearLayout {
         mScopeInternal.setEnabled(false);
         mScopeFull.setEnabled(false);
         mStatus.setText("正在搜索…");
+        try {
+            XiaomiIsland.show(getContext(), "search", "全盘搜索中…", keyword);
+        } catch (Throwable ignored) {
+        }
         mResults.clear();
         mAdapter.notifyDataSetChanged();
 
@@ -377,6 +381,10 @@ public class SearchPanel extends LinearLayout {
             mStatus.setText("无结果");
         } else {
             mStatus.setText("共 " + mResults.size() + " 条");
+        }
+        try {
+            XiaomiIsland.hide(getContext(), "search");
+        } catch (Throwable ignored) {
         }
         AppLog.log("SEARCH", "done count=" + mResults.size());
     }

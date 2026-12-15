@@ -24,14 +24,23 @@ public final class XiaomiIsland {
     private static final String KEY_PICS = "miui.focus.pics";
     private static final String PIC_KEY = "miui.focus.pic_icon";
 
+    /** 当前岛上显示的内容属于谁（多个来源共用一条岛，只有 owner 能关）。 */
+    private static String sOwner = null;
+
     private XiaomiIsland() {
     }
 
-    /** 显示/更新超级岛。title 主标题，content 副内容。 */
+    /** 显示/更新超级岛（无 owner 归属）。 */
     public static void show(Context ctx, String title, String content) {
+        show(ctx, "default", title, content);
+    }
+
+    /** 显示/更新超级岛。owner 用来区分来源（music / term / lan / zip / apk / search）。 */
+    public static void show(Context ctx, String owner, String title, String content) {
         if (ctx == null || title == null || title.length() == 0) {
             return;
         }
+        sOwner = owner;
         try {
             NotificationManager nm = (NotificationManager)
                     ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -93,8 +102,17 @@ public final class XiaomiIsland {
         }
     }
 
-    /** 关掉超级岛。 */
+    /** 关掉超级岛（无 owner 归属）。 */
     public static void hide(Context ctx) {
+        hide(ctx, "default");
+    }
+
+    /** 关掉超级岛；只有当前 owner 匹配才关，避免误关别的来源。 */
+    public static void hide(Context ctx, String owner) {
+        if (owner != null && sOwner != null && !owner.equals(sOwner)) {
+            return;
+        }
+        sOwner = null;
         if (ctx == null) {
             return;
         }

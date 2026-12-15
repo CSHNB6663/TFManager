@@ -13,7 +13,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.text.SpannableString;
+import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.StyleSpan;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
@@ -817,8 +820,20 @@ public class TerminalPanel extends LinearLayout {
         showKeyboard();
     }
 
+    /** 最近一条命令（超级岛显示用）。 */
+    private String lastCmd;
+
     private void setRunning(boolean isRunning) {
         running = isRunning;
+        try {
+            if (isRunning) {
+                XiaomiIsland.show(getContext(), "term", "终端 · 命令运行中",
+                        lastCmd == null ? "" : lastCmd);
+            } else {
+                XiaomiIsland.hide(getContext(), "term");
+            }
+        } catch (Throwable ignored) {
+        }
         // 注意：绝不能 setEnabled(false) 输入框。
         // 一加/ColorOS 等 ROM 上禁用再启用会丢失 InputConnection，
         // 表现为「第一次回车后键盘再也弹不出来」。
@@ -911,6 +926,50 @@ public class TerminalPanel extends LinearLayout {
     }
 
     // ================================================================ 输出区
+
+    /** 命令回显：浅蓝底 + 加粗 ❯ 前缀，和输出明显区分开。 */
+    private void printCommandEcho(String raw) {
+        if (outputView == null) {
+            return;
+        }
+        String cmd = raw == null ? "" : raw;
+        String all = mirror.toString();
+        if (all.length() > 0 && !all.endsWith("\n\n")) {
+            appendText("\n", UiConfig.TEXT);
+        }
+        String line = "❯ " + cmd + "\n";
+        SpannableStringBuilder sb = new SpannableStringBuilder(line);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(0xFF0B5FFF),
+                0, line.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new StyleSpan(Typeface.BOLD), 0, line.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new BackgroundColorSpan(0xFFEAF1FF), 0, line.length() - 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        outputView.append(sb);
+        mirror.append(line);
+        lineCount += countLines(line);
+        if (lineCount > MAX_LINES) {
+            trimHead();
+        }
+        scrollToBottom();
+    }
+
+    /** 输出行：缩进两格 + 按内容自动着色（错误红 / 警告橙 / 正常深色）。 */
+    private void printOutputLine(String line) {
+        if (line == null) {
+            return;
+        }
+        int color = UiConfig.TEXT;
+        String low = line.toLowerCase();
+        if (low.contains("error") || low.contains("错误") || low.contains("failed")
+                || low.contains("失败") || low.contains("no such file")
+                || low.contains("denied") || low.contains("not found")) {
+            color = 0xFFD93025;
+        } else if (low.contains("warn") || low.contains("警告")) {
+            color = UiConfig.WARN;
+        }
+        printLine("  " + line, color);
+    }
 
     private void printLine(String text, int color) {
         appendText((text == null ? "" : text) + "\n", color);
@@ -1024,7 +1083,7 @@ public class TerminalPanel extends LinearLayout {
         final String cmd = raw.trim();
         post(new Runnable() {
             public void run() {
-                printLine(promptText() + cmd, UiConfig.ACCENT);
+                printCommandEcho(cmd);
                 runShell(cmd);
             }
         });
@@ -1084,6 +1143,7 @@ public class TerminalPanel extends LinearLayout {
         }
         inputView.setText("");
         addHistory(raw);
+        lastCmd = raw;
         handleCommand(raw);
         // 命令可能长时间运行（或进入交互模式），立刻把键盘还回来
         showKeyboard();
@@ -1100,7 +1160,7 @@ public class TerminalPanel extends LinearLayout {
         String lc = first.toLowerCase();
 
         // 回显命令行（提示符 + 命令）
-        printLine(promptText() + raw, UiConfig.ACCENT);
+        printCommandEcho(raw);
 
         if (lc.equals("clear") || lc.equals("cls")) {
             clearScreen();
@@ -1204,7 +1264,7 @@ public class TerminalPanel extends LinearLayout {
             }
 
             public void onLine(String line) {
-                printLine(line, UiConfig.TEXT);
+                printOutputLine(line);
             }
 
             public void onDone(int exitCode) {
@@ -1213,7 +1273,10 @@ public class TerminalPanel extends LinearLayout {
                     printLine("[执行失败/超时]", UiConfig.ERROR);
                 } else if (exitCode != 0) {
                     printLine("[exit " + exitCode + "]", UiConfig.ERROR);
+                } else {
+                    printLine("✓ 完成", 0xFF1E8E3E);
                 }
+                printLine("", UiConfig.TEXT);
                 setRunning(false);
                 scrollToBottom();
             }
@@ -1231,7 +1294,7 @@ public class TerminalPanel extends LinearLayout {
             }
 
             public void onLine(String line) {
-                printLine(line, UiConfig.TEXT);
+                printOutputLine(line);
             }
 
             public void onDone(int exitCode) {

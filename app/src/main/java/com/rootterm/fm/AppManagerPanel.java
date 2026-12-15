@@ -524,6 +524,10 @@ public class AppManagerPanel extends LinearLayout {
         }
         final List<String> pkgs = new ArrayList<String>(mChecked);
         toast("开始备份 " + pkgs.size() + " 个 APK…");
+        try {
+            XiaomiIsland.show(mCtx, "apk", "APK 备份中…", "共 " + pkgs.size() + " 个");
+        } catch (Throwable ignored) {
+        }
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -546,6 +550,10 @@ public class AppManagerPanel extends LinearLayout {
                     public void run() {
                         toast("已备份 " + done + "/" + pkgs.size()
                                 + " → /sdcard/Download/TF-APK备份");
+                        try {
+                            XiaomiIsland.hide(mCtx, "apk");
+                        } catch (Throwable ignored) {
+                        }
                     }
                 });
             }

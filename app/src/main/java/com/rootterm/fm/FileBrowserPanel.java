@@ -2111,6 +2111,10 @@ public class FileBrowserPanel extends LinearLayout {
     private void zipSingle(final Entry e) {
         final String dest = e.path + ".zip";
         toast("压缩中…");
+        try {
+            XiaomiIsland.show(getContext(), "zip", "压缩中…", e.name);
+        } catch (Throwable ignored) {
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -2119,6 +2123,10 @@ public class FileBrowserPanel extends LinearLayout {
                     @Override
                     public void run() {
                         toast(ok ? "已压缩：" + dest : "压缩失败");
+                        try {
+                            XiaomiIsland.hide(getContext(), "zip");
+                        } catch (Throwable ignored) {
+                        }
                         if (ok) {
                             reload();
                         }
@@ -2147,6 +2155,10 @@ public class FileBrowserPanel extends LinearLayout {
         final String dest = base + "_解压";
         final boolean zip = isZip;
         toast("解压中…");
+        try {
+            XiaomiIsland.show(getContext(), "zip", "解压中…", e.name);
+        } catch (Throwable ignored) {
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -2157,6 +2169,10 @@ public class FileBrowserPanel extends LinearLayout {
                     @Override
                     public void run() {
                         toast(ok ? "已解压：" + dest : "解压失败");
+                        try {
+                            XiaomiIsland.hide(getContext(), "zip");
+                        } catch (Throwable ignored) {
+                        }
                         if (ok) {
                             reload();
                         }
@@ -3225,6 +3241,10 @@ public class FileBrowserPanel extends LinearLayout {
         final String dest = (cwd == null ? "/" : cwd) + (cwd != null && cwd.endsWith("/") ? "" : "/")
                 + dirName + ".zip";
         toast("压缩中…");
+        try {
+            XiaomiIsland.show(getContext(), "zip", "压缩 " + src.length + " 项…", dest);
+        } catch (Throwable ignored) {
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -3233,6 +3253,10 @@ public class FileBrowserPanel extends LinearLayout {
                     @Override
                     public void run() {
                         toastLong(ok ? "已压缩 " + src.length + " 项 → " + dest : "压缩失败");
+                        try {
+                            XiaomiIsland.hide(getContext(), "zip");
+                        } catch (Throwable ignored) {
+                        }
                         setSelectMode(false);
                         if (ok) {
                             reload();

@@ -181,6 +181,10 @@ public final class MusicPlayer {
             }
         } catch (Throwable ignored) {
         }
+        try {
+            XiaomiIsland.hide(appCtx, "music");
+        } catch (Throwable ignored) {
+        }
     }
 
     // ------------------------------------------------------------ 内部
@@ -444,6 +448,17 @@ public final class MusicPlayer {
             }
 
             nm.notify(NOTIF_ID, b.build());
+
+            // 超级岛：歌名 + 播放状态
+            try {
+                String[] sp = splitName(cur.getName());
+                String artist = sp[0] == null ? "" : sp[0];
+                XiaomiIsland.show(appCtx, "music", cleanName(cur.getName()),
+                        isPlaying()
+                                ? (artist.length() > 0 ? artist + " · 正在播放" : "正在播放")
+                                : "已暂停");
+            } catch (Throwable ignored) {
+            }
         } catch (Throwable t) {
             AppLog.log("PLAY", "通知失败", t);
         }

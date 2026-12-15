@@ -3113,7 +3113,7 @@ public class MainActivity extends Activity {
                     mLanServer = null;
                     info.setText("已停止");
                     ((TextView) v).setText("启动服务");
-                    XiaomiIsland.hide(MainActivity.this);
+                    XiaomiIsland.hide(MainActivity.this, "lan");
                     return;
                 }
                 String ip = LanFileServer.wifiIp();
@@ -3132,7 +3132,7 @@ public class MainActivity extends Activity {
                 mLanServer = srv;
                 info.setText("http://" + ip + ":" + srv.getPort() + "\n"
                         + "根目录：" + rootRef[0]);
-                XiaomiIsland.show(MainActivity.this, "局域网文件服务",
+                XiaomiIsland.show(MainActivity.this, "lan", "局域网文件服务",
                         "http://" + ip + ":" + srv.getPort());
                 ((TextView) v).setText("停止服务");
             }
@@ -3153,7 +3153,7 @@ public class MainActivity extends Activity {
                     mLanServer.stop();
                     mLanServer = null;
                 }
-                XiaomiIsland.hide(MainActivity.this);
+                XiaomiIsland.hide(MainActivity.this, "lan");
                 d.dismiss();
             }
         });
