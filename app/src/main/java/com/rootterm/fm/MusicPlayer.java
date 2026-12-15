@@ -248,8 +248,11 @@ public final class MusicPlayer {
         try {
             // 先读专辑封面（IO 线程，不卡主线程）
             try {
-                mCover = loadCover(f);
+                mCover = loadCover(ctx, f);
                 mCoverFor = f.getAbsolutePath();
+                if (mCover == null) {
+                    startCoverFetch(ctx, f, token);
+                }
             } catch (Throwable ignored) {
             }
             final MediaPlayer mp = new MediaPlayer();
@@ -433,7 +436,7 @@ public final class MusicPlayer {
     }
 
     /** 读内嵌封面（MediaMetadataRetriever），失败再找同目录 cover.jpg 等。 */
-    private static android.graphics.Bitmap loadCover(File f) {
+    private static android.graphics.Bitmap loadCover(Context ctx, File f) {
         android.media.MediaMetadataRetriever r = null;
         try {
             r = new android.media.MediaMetadataRetriever();
@@ -469,7 +472,50 @@ public final class MusicPlayer {
                 }
             }
         }
+        // 3) 之前联网识别过的封面（缓存）
+        try {
+            android.graphics.Bitmap c = CoverFetcher.cached(ctx, coverKeyword(f));
+            if (c != null) {
+                return scaleCover(c);
+            }
+        } catch (Throwable ignored) {
+        }
         return null;
+    }
+
+    /** 供在线搜封面用的关键词：「歌名 歌手」。 */
+    private static String coverKeyword(File f) {
+        if (f == null) {
+            return "";
+        }
+        String[] sp = splitName(f.getName());
+        if (sp[0] != null && sp[0].length() > 0) {
+            return sp[1] + " " + sp[0];
+        }
+        return sp[1];
+    }
+
+    /** 后台联网识别歌曲并下载封面（不卡播放）。 */
+    private void startCoverFetch(final Context ctx, final File f, final int token) {
+        final String kw = coverKeyword(f);
+        if (kw.length() == 0) {
+            return;
+        }
+        AppLog.log("COVER", "开始联网识别: " + kw);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.graphics.Bitmap bm = CoverFetcher.fetch(ctx, kw);
+                    if (bm != null && token == mOpenToken) {
+                        mCover = scaleCover(bm);
+                        mCoverFor = f.getAbsolutePath();
+                        postState();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }, "cover-fetch").start();
     }
 
     private static android.graphics.Bitmap scaleCover(android.graphics.Bitmap bm) {
