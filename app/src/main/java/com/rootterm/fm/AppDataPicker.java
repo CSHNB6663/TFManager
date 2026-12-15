@@ -160,8 +160,11 @@ public final class AppDataPicker {
                     // ---- 一次 shell 批量探测存在性 ----
                     java.util.HashSet<String> existing = new java.util.HashSet<String>();
                     try {
+                        // 每次枚举用独立临时文件，避免快速连点两次选择器时
+                        // 两个线程共用同一个文件互相截断（日志里 exist=110 与 exist=1 交替出现）
                         java.io.File candFile = new java.io.File(
-                                app.getCacheDir(), "appdata-cand.txt");
+                                app.getCacheDir(),
+                                "appdata-cand-" + System.nanoTime() + ".txt");
                         java.io.FileWriter fw = new java.io.FileWriter(candFile);
                         try {
                             for (String cp : candMap.keySet()) {
