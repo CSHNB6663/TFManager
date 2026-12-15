@@ -956,12 +956,12 @@ public class TerminalPanel extends LinearLayout {
         scrollToBottom();
     }
 
-    /** 输出行：缩进两格 + 按内容自动着色（错误红 / 警告橙 / 正常深色）。 */
+    /** 输出行：缩进两格 + 绿色；错误红 / 警告橙。 */
     private void printOutputLine(String line) {
         if (line == null) {
             return;
         }
-        int color = UiConfig.TEXT;
+        int color = 0xFF1E8E3E;      // 默认绿色（输出）
         String low = line.toLowerCase();
         if (low.contains("error") || low.contains("错误") || low.contains("failed")
                 || low.contains("失败") || low.contains("no such file")

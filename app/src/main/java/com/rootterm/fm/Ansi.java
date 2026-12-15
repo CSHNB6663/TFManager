@@ -32,7 +32,14 @@ public final class Ansi {
             return "";
         }
         if (text.indexOf('\u001B') < 0) {
-            return text;
+            // 没有 ANSI 转义也要套上默认颜色，否则颜色参数等于白传（纯 String 没 span）
+            if (defaultColor == 0) {
+                return text;
+            }
+            SpannableStringBuilder plain = new SpannableStringBuilder(text);
+            plain.setSpan(new ForegroundColorSpan(defaultColor), 0, text.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return plain;
         }
         String cleaned = OTHER.matcher(text).replaceAll("");
         SpannableStringBuilder sb = new SpannableStringBuilder();
