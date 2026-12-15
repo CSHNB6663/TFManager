@@ -88,6 +88,7 @@ public final class AppDataPicker {
                                 + "echo DDCNT=$(ls /data/data 2>/dev/null | wc -l); "
                                 + "echo U0HEAD:[$(ls /data/user/0 2>/dev/null | head -5 | tr '\n' ',')]; "
                                 + "echo DDHEAD:[$(ls /data/data 2>/dev/null | head -5 | tr '\n' ',')]; "
+                                + "echo EXTCNT=$(ls /storage/emulated/0/Android/data 2>/dev/null | wc -l); "
                                 + "echo QQDIR:[$(dumpsys package com.tencent.mobileqq 2>/dev/null | grep -i -m1 dataDir | tr -d ' ')]", 15000);
                         if (dbg != null) {
                             AppLog.log("APPS", dbg.replace('\n', ' '));
@@ -96,14 +97,21 @@ public final class AppDataPicker {
                         AppLog.log("APPS", "布局诊断失败", dbgT);
                     }
 
-                    // ---- 全量列出所有已安装应用（PackageManager 是权威来源）----
-                    // 之前的教训：
-                    //  v6.4.78 只信 ls /data/user/0 扫描 → 这台设备只扫到 3 个目录，
-                    //   列表只剩本应用（谷歌框架/小米AI服务因隐藏系统应用不可见）
-                    //  v6.4.79 多来源 [ -d ] 探测 → 仍只有本应用命中，说明其它应用
-                    //   数据目录确实不在 /data/user/0、/data/data 这两个常见位置。
-                    // 先把列表恢复全量；路径直接用 PackageManager.dataDir，
-                    // 点进去若不存在，点击时会有探测 + /data/data 备选兜底。
+                    // ---- 每应用候选路径：内部 dataDir + /data/data + 外部 Android/data ----
+                    // 日志证实：这台设备 /data/user/0 与 /data/data 都只有 3 个目录，
+                    // 而 PackageManager 却报 434 个应用、QQ dataDir=/data/user/0/...（不存在）。
+                    // 说明内部数据目录对 root 不可见（疑似 HyperOS 数据隔离），
+                    // 真正能打开的是外部目录 /storage/emulated/0/Android/data/<pkg>。
+                    final List<String> recLabel = new ArrayList<String>();
+                    final List<String> recPkg = new ArrayList<String>();
+                    final List<String> recDataDir = new ArrayList<String>();
+                    final List<android.graphics.drawable.Drawable> recIcon =
+                            new ArrayList<android.graphics.drawable.Drawable>();
+                    final List<Boolean> recSys = new ArrayList<Boolean>();
+                    final List<List<String>> candsPerApp = new ArrayList<List<String>>();
+                    java.util.LinkedHashMap<String, Integer> candMap =
+                            new java.util.LinkedHashMap<String, Integer>();
+
                     for (ApplicationInfo ai : apps) {
                         String label;
                         try {
@@ -117,13 +125,92 @@ public final class AppDataPicker {
                         } catch (Throwable ignored) {
                             icon = pm.getApplicationIcon("android");
                         }
-                        boolean isSys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
-                        String path = (ai.dataDir == null || ai.dataDir.isEmpty())
-                                ? "/data/user/0/" + ai.packageName
-                                : ai.dataDir;
-                        items.add(new Item(icon, label, ai.packageName, path, 0, isSys));
+                        String dataDir = ai.dataDir == null ? "" : ai.dataDir;
+                        int idx = recLabel.size();
+                        recLabel.add(label);
+                        recPkg.add(ai.packageName);
+                        recDataDir.add(dataDir);
+                        recIcon.add(icon);
+                        recSys.add((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
+
+                        java.util.ArrayList<String> cands = new java.util.ArrayList<String>();
+                        if (!dataDir.isEmpty() && !cands.contains(dataDir)) {
+                            cands.add(dataDir);
+                        }
+                        String u0 = "/data/user/0/" + ai.packageName;
+                        if (!cands.contains(u0)) {
+                            cands.add(u0);
+                        }
+                        String dd = "/data/data/" + ai.packageName;
+                        if (!cands.contains(dd)) {
+                            cands.add(dd);
+                        }
+                        String ext = "/storage/emulated/0/Android/data/" + ai.packageName;
+                        if (!cands.contains(ext)) {
+                            cands.add(ext);
+                        }
+                        candsPerApp.add(cands);
+                        for (String c : cands) {
+                            if (!candMap.containsKey(c)) {
+                                candMap.put(c, idx);
+                            }
+                        }
                     }
-                    AppLog.log("APPS", "apps=" + apps.size() + " items=" + items.size());
+
+                    // ---- 一次 shell 批量探测存在性 ----
+                    java.util.HashSet<String> existing = new java.util.HashSet<String>();
+                    try {
+                        java.io.File candFile = new java.io.File(
+                                app.getCacheDir(), "appdata-cand.txt");
+                        java.io.FileWriter fw = new java.io.FileWriter(candFile);
+                        try {
+                            for (String cp : candMap.keySet()) {
+                                fw.write(cp);
+                                fw.write("\n");
+                            }
+                        } finally {
+                            fw.close();
+                        }
+                        String probe = Shell.execSync(
+                                "while IFS= read -r p; do [ -d \"$p\" ] && echo \"$p\"; done < "
+                                        + Shell.quote(candFile.getAbsolutePath()), 30000);
+                        if (probe != null) {
+                            for (String p2 : probe.trim().split("\n")) {
+                                if (!p2.trim().isEmpty()) {
+                                    existing.add(p2.trim());
+                                }
+                            }
+                        }
+                        candFile.delete();
+                    } catch (Throwable t2) {
+                        AppLog.log("APPS", "批量探测失败", t2);
+                    }
+
+                    // ---- 生成条目：内部优先，外部兜底；都不存在仍列出（点击时提示）----
+                    for (int idx = 0; idx < recPkg.size(); idx++) {
+                        String pkg = recPkg.get(idx);
+                        String label = recLabel.get(idx);
+                        android.graphics.drawable.Drawable icon = recIcon.get(idx);
+                        boolean isSys = recSys.get(idx).booleanValue();
+                        List<String> cands = candsPerApp.get(idx);
+
+                        String path = recDataDir.get(idx);
+                        if (path.isEmpty()) {
+                            path = "/data/user/0/" + pkg;
+                        }
+                        for (String c : cands) {
+                            if (existing.contains(c)) {
+                                path = c;
+                                break;
+                            }
+                        }
+                        items.add(new Item(icon, label, pkg, path, 0, isSys));
+                    }
+                    AppLog.log("APPS", "apps=" + recPkg.size()
+                            + " cand=" + candMap.size()
+                            + " exist=" + existing.size()
+                            + " items=" + items.size());
+
                 } catch (Throwable t) {
                     AppLog.log("APPS", "枚举失败", t);
                 }
