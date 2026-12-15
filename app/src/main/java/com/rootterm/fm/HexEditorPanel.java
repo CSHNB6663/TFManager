@@ -38,26 +38,30 @@ public class HexEditorPanel extends LinearLayout {
     public HexEditorPanel(Context ctx) {
         super(ctx);
         setOrientation(VERTICAL);
-        int pad = dp(8);
-        setPadding(pad, pad, pad, pad);
+        setBackgroundColor(0xFFFFFFFF);
+        setPadding(dp(14), dp(10), dp(14), dp(10));
 
         // 顶部标题：单行，中间省略
         mTitle = new TextView(ctx);
         mTitle.setSingleLine(true);
         mTitle.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        mTitle.setTextSize(15f);
+        mTitle.setTextSize(14.5f);
+        mTitle.setTextColor(0xFF1F2328);
+        mTitle.setTypeface(Typeface.MONOSPACE);
         mTitle.setText("尚未打开文件");
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        titleLp.bottomMargin = dp(6);
+        titleLp.bottomMargin = dp(8);
         addView(mTitle, titleLp);
 
-        // 中部：ScrollView + 等宽 TextView 显示 hex dump
+        // 中部：ScrollView + 等宽 TextView 显示 hex dump（浅灰圆角底）
         ScrollView scroll = new ScrollView(ctx);
         mDump = new TextView(ctx);
         mDump.setTypeface(Typeface.MONOSPACE);
-        mDump.setTextSize(12f);
-        mDump.setPadding(dp(6), dp(6), dp(6), dp(6));
+        mDump.setTextSize(11.5f);
+        mDump.setTextColor(0xFF24292F);
+        mDump.setBackground(round(0xFFF6F7F9, 12));
+        mDump.setPadding(dp(10), dp(10), dp(10), dp(10));
         mDump.setTextIsSelectable(true);
         mDump.setText("尚未打开文件");
         scroll.addView(mDump, new ScrollView.LayoutParams(
@@ -72,21 +76,35 @@ public class HexEditorPanel extends LinearLayout {
         bottom.setGravity(android.view.Gravity.CENTER_VERTICAL);
 
         mInput = new EditText(ctx);
-        mInput.setHint("偏移:十六进制字节，如 0x10: FF 00 1A");
+        mInput.setHint("偏移:字节，如 0x10: FF 00 1A");
         mInput.setSingleLine(true);
+        mInput.setTextSize(13.5f);
+        mInput.setTextColor(0xFF16181C);
+        mInput.setHintTextColor(0xFF9AA0A6);
+        mInput.setBackground(round(0xFFF2F3F5, 12));
+        mInput.setPadding(dp(12), dp(9), dp(12), dp(9));
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 0, LayoutParams.WRAP_CONTENT, 1f);
-        inputLp.rightMargin = dp(6);
+        inputLp.rightMargin = dp(8);
         bottom.addView(mInput, inputLp);
 
         mWrite = new Button(ctx);
         mWrite.setText("写入");
+        mWrite.setAllCaps(false);
+        mWrite.setTextSize(13.5f);
+        mWrite.setTextColor(0xFFFFFFFF);
+        mWrite.setBackground(round(0xFF3482FF, 12));
+        mWrite.setPadding(dp(16), dp(9), dp(16), dp(9));
+        mWrite.setMinWidth(0);
+        mWrite.setMinHeight(0);
+        mWrite.setMinimumWidth(0);
+        mWrite.setMinimumHeight(0);
         bottom.addView(mWrite, new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
         LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        bottomLp.topMargin = dp(6);
+        bottomLp.topMargin = dp(8);
         addView(bottom, bottomLp);
 
         mWrite.setOnClickListener(new OnClickListener() {
@@ -95,6 +113,15 @@ public class HexEditorPanel extends LinearLayout {
                 onWriteClicked();
             }
         });
+    }
+
+    /** 圆角背景。 */
+    private android.graphics.drawable.GradientDrawable round(int color, int radiusDp) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
     }
 
     /** 后台线程读取文件并渲染 hex dump。 */

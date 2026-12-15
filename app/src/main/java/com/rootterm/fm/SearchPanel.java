@@ -10,7 +10,6 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -35,20 +34,21 @@ public class SearchPanel extends LinearLayout {
         void onPick(String path);
     }
 
-    private static final int COLOR_TEXT = 0xFFE6EDF3;
-    private static final int COLOR_DIM = 0xFF8B949E;
-    private static final int COLOR_ACCENT = 0xFF3FB950;
-    private static final int COLOR_BUTTON_OFF = 0xFF30363D;
-    private static final int COLOR_BUTTON_DISABLED = 0xFF21262D;
+    private static final int COLOR_TEXT = 0xFF16181C;
+    private static final int COLOR_DIM = 0xFF8A9099;
+    private static final int COLOR_ACCENT = 0xFF3482FF;
+    private static final int COLOR_FIELD = 0xFFF2F3F5;
+    private static final int COLOR_CHIP_OFF = 0xFFF1F3F5;
+    private static final int COLOR_CHIP_OFF_TEXT = 0xFF42474E;
 
     private static final String SCOPE_INTERNAL = "/storage/emulated/0";
     private static final String SCOPE_FULL = "/";
 
     private final Listener mListener;
     private final EditText mInput;
-    private final Button mSearch;
-    private final Button mScopeInternal;
-    private final Button mScopeFull;
+    private final TextView mSearch;
+    private final TextView mScopeInternal;
+    private final TextView mScopeFull;
     private final TextView mStatus;
     private final ListView mList;
     private final List<String> mResults = new ArrayList<String>();
@@ -62,38 +62,32 @@ public class SearchPanel extends LinearLayout {
         mListener = listener;
 
         setOrientation(VERTICAL);
-        setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        setBackgroundColor(0xFF0D1117);
-
-        int pad = dp(12);
+        setBackgroundColor(0xFFFFFFFF);
+        setPadding(dp(14), dp(10), dp(14), dp(10));
 
         // ---------- 第一行：输入框 + 搜索按钮 ----------
         LinearLayout inputRow = new LinearLayout(ctx);
         inputRow.setOrientation(HORIZONTAL);
-        LinearLayout.LayoutParams inputRowLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        inputRowLp.setMargins(pad, pad, pad, 0);
-        inputRow.setLayoutParams(inputRowLp);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
 
         mInput = new EditText(ctx);
         mInput.setSingleLine(true);
         mInput.setHint("搜索文件名…");
+        mInput.setTextSize(14.5f);
         mInput.setTextColor(COLOR_TEXT);
-        mInput.setHintTextColor(COLOR_DIM);
+        mInput.setHintTextColor(0xFFAAAAAA);
         mInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        mInput.setLayoutParams(new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
-        inputRow.addView(mInput);
+        mInput.setBackground(round(COLOR_FIELD, 12));
+        mInput.setPadding(dp(12), dp(9), dp(12), dp(9));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1f);
+        inputRow.addView(mInput, ilp);
 
-        mSearch = new Button(ctx);
-        mSearch.setText("搜索");
-        mSearch.setAllCaps(false);
-        mSearch.setTextColor(0xFF0D1117);
-        mSearch.setBackgroundColor(COLOR_ACCENT);
-        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+        mSearch = makePill("搜索", COLOR_ACCENT, 0xFFFFFFFF);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        searchLp.setMargins(dp(8), 0, 0, 0);
-        searchLp.gravity = Gravity.CENTER_VERTICAL;
-        inputRow.addView(mSearch, searchLp);
+        slp.leftMargin = dp(8);
+        inputRow.addView(mSearch, slp);
 
         mSearch.setOnClickListener(new OnClickListener() {
             @Override
@@ -111,60 +105,54 @@ public class SearchPanel extends LinearLayout {
                 return false;
             }
         });
-
         addView(inputRow);
 
-        // ---------- 第二行：范围切换（二选一） ----------
+        // ---------- 第二行：范围切换（二选一）+ 状态 ----------
         LinearLayout scopeRow = new LinearLayout(ctx);
         scopeRow.setOrientation(HORIZONTAL);
-        LinearLayout.LayoutParams scopeRowLp = new LinearLayout.LayoutParams(
+        scopeRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams scopeLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        scopeRowLp.setMargins(pad, dp(8), pad, 0);
-        scopeRow.setLayoutParams(scopeRowLp);
+        scopeLp.topMargin = dp(10);
+        scopeLp.bottomMargin = dp(6);
 
-        mScopeInternal = new Button(ctx);
-        mScopeInternal.setText("内部存储");
-        mScopeInternal.setAllCaps(false);
+        mScopeInternal = makePill("内部存储", COLOR_CHIP_OFF, COLOR_CHIP_OFF_TEXT);
         mScopeInternal.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
                 setScope(false);
             }
         });
-        LinearLayout.LayoutParams internalLp = new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f);
-        scopeRow.addView(mScopeInternal, internalLp);
+        scopeRow.addView(mScopeInternal);
 
-        mScopeFull = new Button(ctx);
-        mScopeFull.setText("全盘");
-        mScopeFull.setAllCaps(false);
+        mScopeFull = makePill("全盘", COLOR_CHIP_OFF, COLOR_CHIP_OFF_TEXT);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        flp.leftMargin = dp(8);
         mScopeFull.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
                 setScope(true);
             }
         });
-        LinearLayout.LayoutParams fullLp = new LinearLayout.LayoutParams(
-                0, LayoutParams.WRAP_CONTENT, 1f);
-        fullLp.setMargins(dp(8), 0, 0, 0);
-        scopeRow.addView(mScopeFull, fullLp);
+        scopeRow.addView(mScopeFull, flp);
+
+        mStatus = new TextView(ctx);
+        mStatus.setText("输入关键字后点搜索");
+        mStatus.setTextSize(12f);
+        mStatus.setTextColor(COLOR_DIM);
+        mStatus.setGravity(Gravity.END);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(0,
+                LayoutParams.WRAP_CONTENT, 1f);
+        stlp.leftMargin = dp(8);
+        scopeRow.addView(mStatus, stlp);
 
         setScope(false);
         addView(scopeRow);
 
-        // ---------- 状态行 ----------
-        mStatus = new TextView(ctx);
-        mStatus.setText("输入关键字后点搜索");
-        mStatus.setTextSize(12.5f);
-        mStatus.setTextColor(COLOR_DIM);
-        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        statusLp.setMargins(pad, dp(8), pad, 0);
-        mStatus.setLayoutParams(statusLp);
-        addView(mStatus);
-
         // ---------- 结果列表 ----------
         mList = new ListView(ctx);
+        mList.setDivider(null);
         mList.setDividerHeight(0);
         mList.setCacheColorHint(0x00000000);
         mAdapter = new ResultAdapter();
@@ -190,6 +178,27 @@ public class SearchPanel extends LinearLayout {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /** 圆角背景。 */
+    private android.graphics.drawable.GradientDrawable round(int color, int radiusDp) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    /** 圆角胶囊按钮。 */
+    private TextView makePill(String text, int bgColor, int textColor) {
+        TextView tv = new TextView(getContext());
+        tv.setText(text);
+        tv.setTextSize(13f);
+        tv.setTextColor(textColor);
+        tv.setBackground(round(bgColor, 14));
+        tv.setPadding(dp(12), dp(7), dp(12), dp(7));
+        tv.setClickable(true);
+        return tv;
+    }
+
     /** 去掉单引号与换行，防止闭合 find 命令里的引号注入其它命令。 */
     private String sanitizeKeyword(String raw) {
         if (raw == null) {
@@ -208,13 +217,13 @@ public class SearchPanel extends LinearLayout {
         styleToggle(mScopeFull, full);
     }
 
-    private void styleToggle(Button b, boolean selected) {
+    private void styleToggle(TextView b, boolean selected) {
         if (selected) {
-            b.setBackgroundColor(COLOR_ACCENT);
-            b.setTextColor(0xFF0D1117);
+            b.setBackground(round(COLOR_ACCENT, 14));
+            b.setTextColor(0xFFFFFFFF);
         } else {
-            b.setBackgroundColor(COLOR_BUTTON_OFF);
-            b.setTextColor(COLOR_TEXT);
+            b.setBackground(round(COLOR_CHIP_OFF, 14));
+            b.setTextColor(COLOR_CHIP_OFF_TEXT);
         }
     }
 
@@ -228,7 +237,7 @@ public class SearchPanel extends LinearLayout {
 
         mSearch.setEnabled(false);
         mSearch.setText("搜索中…");
-        mSearch.setBackgroundColor(COLOR_BUTTON_DISABLED);
+        mSearch.setBackground(round(0xFFDDE3EA, 14));
         mSearch.setTextColor(COLOR_DIM);
         mScopeInternal.setEnabled(false);
         mScopeFull.setEnabled(false);
@@ -277,8 +286,8 @@ public class SearchPanel extends LinearLayout {
 
         mSearch.setEnabled(true);
         mSearch.setText("搜索");
-        mSearch.setBackgroundColor(COLOR_ACCENT);
-        mSearch.setTextColor(0xFF0D1117);
+        mSearch.setBackground(round(COLOR_ACCENT, 14));
+        mSearch.setTextColor(0xFFFFFFFF);
         mScopeInternal.setEnabled(true);
         mScopeFull.setEnabled(true);
 
@@ -290,7 +299,7 @@ public class SearchPanel extends LinearLayout {
         AppLog.log("SEARCH", "done count=" + mResults.size());
     }
 
-    /** 结果列表适配器：每行一条绝对路径。 */
+    /** 结果列表适配器：每行一条绝对路径（带浅色分隔线）。 */
     private class ResultAdapter extends BaseAdapter {
         @Override
         public int getCount() {
@@ -309,20 +318,45 @@ public class SearchPanel extends LinearLayout {
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
-            TextView tv;
-            if (convertView instanceof TextView) {
-                tv = (TextView) convertView;
+            LinearLayout wrap;
+            TextView name;
+            TextView dirView;
+            if (convertView instanceof LinearLayout) {
+                wrap = (LinearLayout) convertView;
+                name = (TextView) wrap.getChildAt(0);
+                dirView = (TextView) wrap.getChildAt(1);
             } else {
-                tv = new TextView(getContext());
-                tv.setTextSize(13.5f);
-                tv.setTextColor(COLOR_TEXT);
-                tv.setTypeface(Typeface.MONOSPACE);
-                tv.setPadding(dp(14), dp(12), dp(14), dp(12));
-                tv.setSingleLine(true);
-                tv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                wrap = new LinearLayout(getContext());
+                wrap.setOrientation(VERTICAL);
+
+                name = new TextView(getContext());
+                name.setTextSize(14f);
+                name.setTextColor(COLOR_TEXT);
+                name.setSingleLine(true);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                name.setPadding(dp(2), dp(9), dp(2), 0);
+                wrap.addView(name, new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+                dirView = new TextView(getContext());
+                dirView.setTextSize(11f);
+                dirView.setTextColor(COLOR_DIM);
+                dirView.setSingleLine(true);
+                dirView.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                dirView.setPadding(dp(2), 0, dp(2), dp(9));
+                wrap.addView(dirView, new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+                View sep = new View(getContext());
+                sep.setBackgroundColor(0x12000000);
+                wrap.addView(sep, new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
             }
-            tv.setText(mResults.get(position));
-            return tv;
+            String p = mResults.get(position);
+            int slash = p.lastIndexOf('/');
+            name.setText(slash >= 0 ? p.substring(slash + 1) : p);
+            dirView.setText(slash > 0 ? p.substring(0, slash) : "");
+            return wrap;
         }
     }
 }

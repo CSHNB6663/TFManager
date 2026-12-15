@@ -2807,10 +2807,11 @@ public class MainActivity extends Activity {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(0xFFFFFFFF);
-        col.setPadding(dp(20), dp(16), dp(20), dp(16));
+        col.setBackground(roundCard(0xFFFFFFFF, 24));
+        col.setClipToOutline(true);
+        col.setPadding(dp(20), dp(18), dp(20), dp(14));
 
-        TextView t = UiConfig.text(this, "局域网文件服务", 17f, 0xFF111111);
+        TextView t = UiConfig.text(this, "局域网文件服务", 18f, 0xFF111111);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         col.addView(t);
 
@@ -2930,41 +2931,73 @@ public class MainActivity extends Activity {
     }
 
     /** 回收站弹窗：列出、恢复、彻底删除、清空。 */
+    /** 回收站弹窗（白卡片）：标题 + 列表（恢复/删除）+ 清空。 */
     private void buildTrashDialog(final java.util.List<String[]> list) {
+        final int count = list == null ? 0 : list.size();
         final android.app.Dialog d = new android.app.Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(0xFFFFFFFF);
-        col.setPadding(dp(20), dp(16), dp(20), dp(14));
 
-        TextView t = UiConfig.text(this, "回收站（" + (list == null ? 0 : list.size()) + "）",
-                17f, 0xFF111111);
-        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        col.addView(t);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundCard(0xFFFFFFFF, 24));
+        card.setPadding(dp(20), dp(18), dp(20), dp(12));
+        card.setClipToOutline(true);
 
-        ScrollView sv = new ScrollView(this);
-        final LinearLayout rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(rows);
-        col.addView(sv, new LinearLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT, dp(360)));
+        // 标题行：回收站 + 数量
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = UiConfig.text(this, "回收站", 18f, 0xFF111111);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        head.addView(title, new LinearLayout.LayoutParams(0,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView cnt = UiConfig.text(this, count + " 项", 12.5f, 0xFF9AA0A6);
+        head.addView(cnt);
+        card.addView(head);
 
-        if (list == null || list.isEmpty()) {
-            rows.addView(UiConfig.text(this, "回收站为空", 13f, 0xFFAAAAAA));
+        if (count == 0) {
+            // 空态：居中的小提示，而不是一大块空白
+            TextView empty = UiConfig.text(this,
+                    "回收站是空的\n删除文件时选「移入回收站」即可在此恢复",
+                    13f, 0xFF9AA0A6);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(36), dp(0), dp(36));
+            card.addView(empty);
         } else {
+            ScrollView sv = new ScrollView(this);
+            final LinearLayout rows = new LinearLayout(this);
+            rows.setOrientation(LinearLayout.VERTICAL);
+            sv.addView(rows);
+            int h = Math.min(dp(380), count * dp(52));
+            card.addView(sv, new LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, h));
+
             for (final String[] it : list) {
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, dp(8), 0, dp(8));
-                TextView path = UiConfig.text(this, it[1], 12.5f, 0xFF333333);
-                path.setSingleLine(true);
-                path.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-                row.addView(path, new LinearLayout.LayoutParams(0,
+                row.setPadding(0, dp(10), 0, dp(10));
+
+                LinearLayout texts = new LinearLayout(this);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                String full = it[1];
+                int slash = full.lastIndexOf('/');
+                String fn = slash >= 0 ? full.substring(slash + 1) : full;
+                String dir = slash > 0 ? full.substring(0, slash) : "";
+                TextView name = UiConfig.text(this, fn, 14f, 0xFF1F2328);
+                name.setSingleLine(true);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                texts.addView(name);
+                TextView dirv = UiConfig.text(this, dir, 11f, 0xFF9AA0A6);
+                dirv.setSingleLine(true);
+                dirv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                texts.addView(dirv);
+                row.addView(texts, new LinearLayout.LayoutParams(0,
                         android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView rest = UiConfig.text(this, "恢复", 12.5f, C_ACCENT);
-                rest.setPadding(dp(10), 0, dp(10), 0);
+
+                TextView rest = UiConfig.text(this, "恢复", 12.5f, 0xFF3482FF);
+                rest.setBackground(roundPill(0xFFEAF1FF, 14));
+                rest.setPadding(dp(10), dp(5), dp(10), dp(5));
                 rest.setClickable(true);
                 rest.setOnClickListener(new View.OnClickListener() {
                     @Override
@@ -2985,8 +3018,15 @@ public class MainActivity extends Activity {
                     }
                 });
                 row.addView(rest);
-                TextView del = UiConfig.text(this, "删除", 12.5f, 0xFFE53935);
+
+                TextView del = UiConfig.text(this, "删除", 12.5f, 0xFFE5484D);
+                del.setBackground(roundPill(0xFFFDECEC, 14));
+                del.setPadding(dp(10), dp(5), dp(10), dp(5));
                 del.setClickable(true);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                        android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                dlp.leftMargin = dp(8);
                 del.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -3005,18 +3045,34 @@ public class MainActivity extends Activity {
                         }, "trash-del").start();
                     }
                 });
-                row.addView(del);
+                row.addView(del, dlp);
                 rows.addView(row);
+
+                View sep = new View(this);
+                sep.setBackgroundColor(0x12000000);
+                rows.addView(sep, new LinearLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        Math.max(1, dp(1))));
             }
         }
 
-        TextView empty = UiConfig.text(this, "清空回收站", 15f, 0xFFE53935);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(0, dp(12), 0, 0);
-        empty.setClickable(true);
-        empty.setOnClickListener(new View.OnClickListener() {
+        // 底部按钮行
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(0, dp(10), 0, 0);
+
+        TextView clear = UiConfig.text(this, "清空回收站", 13.5f, 0xFFE5484D);
+        clear.setBackground(roundPill(0xFFFDECEC, 14));
+        clear.setPadding(dp(14), dp(8), dp(14), dp(8));
+        clear.setClickable(true);
+        clear.setAlpha(count > 0 ? 1f : 0.4f);
+        clear.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (count == 0) {
+                    return;
+                }
                 d.dismiss();
                 new Thread(new Runnable() {
                     @Override
@@ -3032,9 +3088,24 @@ public class MainActivity extends Activity {
                 }, "trash-empty").start();
             }
         });
-        col.addView(empty);
+        foot.addView(clear);
 
-        d.setContentView(col);
+        View sp = new View(this);
+        foot.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView close = UiConfig.text(this, "关闭", 15f, 0xFF3482FF);
+        close.setPadding(dp(12), dp(8), dp(4), dp(8));
+        close.setClickable(true);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        foot.addView(close);
+        card.addView(foot);
+
+        d.setContentView(card);
         Window w = d.getWindow();
         if (w != null) {
             w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.9f),
@@ -3043,6 +3114,20 @@ public class MainActivity extends Activity {
                     android.graphics.Color.TRANSPARENT));
         }
         d.show();
+    }
+
+    /** 圆角卡片背景。 */
+    private android.graphics.drawable.GradientDrawable roundCard(int color, int radiusDp) {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    /** 圆角胶囊背景。 */
+    private android.graphics.drawable.GradientDrawable roundPill(int color, int radiusDp) {
+        return roundCard(color, radiusDp);
     }
 
     private void showTerminal(boolean show) {
@@ -4955,6 +5040,25 @@ public class MainActivity extends Activity {
                     });
         } catch (Throwable t) {
             AppLog.log("UI", "滚动磨砂监听挂载失败", t);
+        }
+    }
+
+    /**
+     * singleTask 模式下，从其它 App「打开方式」再进来时不会再新建实例，
+     * 而是走这里 → 复用已有页面，直接定位到文件。
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent == null) {
+            return;
+        }
+        AppLog.log("LIFE", "onNewIntent action=" + intent.getAction());
+        try {
+            handleViewIntent(intent);
+        } catch (Throwable t) {
+            AppLog.log("VIEW", "onNewIntent 处理失败", t);
         }
     }
 
