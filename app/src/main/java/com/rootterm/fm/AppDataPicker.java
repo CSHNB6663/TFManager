@@ -132,24 +132,16 @@ public final class AppDataPicker {
                         for (int i = 0; i < usersFinal.size(); i++) {
                             String u = usersFinal.get(i);
                             java.util.HashSet<String> set = pkgSets.get(i);
-                            // user 0：PackageManager 是权威来源，全部列出
-                            //（/data/user/0 的 ls 扫描在受限 shell 下只见少数目录，
-                            //  用它过滤会把 100+ 应用错杀成 3 个）
-                            if ("0".equals(u)) {
-                                // ai.dataDir 是系统返回的真实路径（可能是 /data/user/0/…
-                                // 或 /data/data/…，依 ROM 而定），优先采用
-                                String path = (ai.dataDir == null || ai.dataDir.isEmpty())
-                                        ? "/data/user/0/" + ai.packageName
-                                        : ai.dataDir;
-                                items.add(new Item(icon, label, ai.packageName, path, 0, isSys));
+                            // 一律以真实扫描结果为准：/data/user/<u>/<pkg> 存在才列出。
+                            // 之前 user 0 无条件信任 PackageManager 会把
+                            // dataDir 从未创建过的包（如 com.xiaomi.scanner）也列出来，
+                            // 点进去就是 ls: No such file or directory。
+                            if (!set.contains(ai.packageName)) {
                                 continue;
                             }
-                            // 其它 user：只有扫描确认存在的才列
-                            if (set.contains(ai.packageName)) {
-                                items.add(new Item(icon, label, ai.packageName,
-                                        "/data/user/" + u + "/" + ai.packageName,
-                                        Integer.parseInt(u), isSys));
-                            }
+                            String path = "/data/user/" + u + "/" + ai.packageName;
+                            items.add(new Item(icon, label, ai.packageName, path,
+                                    Integer.parseInt(u), isSys));
                         }
                     }
                 } catch (Throwable t) {
