@@ -2086,6 +2086,93 @@ public class FileBrowserPanel extends LinearLayout {
         }
     }
 
+    /** 是否是压缩包（zip / tar / tgz / tar.gz）。 */
+    private boolean isArchive(Entry e) {
+        if (e == null || e.isDir) {
+            return false;
+        }
+        String n = e.name == null ? "" : e.name.toLowerCase();
+        return n.endsWith(".zip") || n.endsWith(".tar")
+                || n.endsWith(".tgz") || n.endsWith(".tar.gz");
+    }
+
+    /** 压缩单个文件/目录到同级 <名>.zip。 */
+    private void zipSingle(final Entry e) {
+        final String dest = e.path + ".zip";
+        toast("压缩中…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = Archiver.zip(new String[]{e.path}, dest);
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast(ok ? "已压缩：" + dest : "压缩失败");
+                        if (ok) {
+                            reload();
+                        }
+                    }
+                });
+            }
+        }, "zip").start();
+    }
+
+    /** 解压到同级 <名>_解压。 */
+    private void unzipSingle(final Entry e) {
+        if (!isArchive(e)) {
+            return;
+        }
+        String base = e.path;
+        String n = e.name == null ? "" : e.name.toLowerCase();
+        final boolean isZip = n.endsWith(".zip");
+        if (isZip) {
+            base = base.substring(0, base.length() - 4);
+        } else {
+            int i = base.lastIndexOf('.');
+            if (i > 0) {
+                base = base.substring(0, i);
+            }
+        }
+        final String dest = base + "_解压";
+        final boolean zip = isZip;
+        toast("解压中…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = zip
+                        ? Archiver.unzip(e.path, dest)
+                        : Archiver.untar(e.path, dest);
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast(ok ? "已解压：" + dest : "解压失败");
+                        if (ok) {
+                            reload();
+                        }
+                    }
+                });
+            }
+        }, "unzip").start();
+    }
+
+    /** 移入回收站（可恢复），失败给出提示。 */
+    private void trashSingle(final Entry e) {
+        toast("移入回收站…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String id = TrashBin.trash(e.path);
+                postUi(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast(id != null ? "已移入回收站" : "移动失败，请确认 root");
+                        reload();
+                    }
+                });
+            }
+        }, "trash").start();
+    }
+
     private void genericMenu(final Entry e) {
         ArrayList<String> items = new ArrayList<>();
         items.add("批量选择");
@@ -2097,6 +2184,11 @@ public class FileBrowserPanel extends LinearLayout {
         if (isExecutable(e)) {
             items.add("以 root 运行");
         }
+        items.add("压缩");
+        if (isArchive(e)) {
+            items.add("解压");
+        }
+        items.add("移入回收站");
         items.add("分享");
         items.add("删除");
         final String[] arr = items.toArray(new String[0]);
@@ -2115,6 +2207,12 @@ public class FileBrowserPanel extends LinearLayout {
                     openEditor(e);
                 } else if ("以 root 运行".equals(label)) {
                     runScript(e, true);
+                } else if ("压缩".equals(label)) {
+                    zipSingle(e);
+                } else if ("解压".equals(label)) {
+                    unzipSingle(e);
+                } else if ("移入回收站".equals(label)) {
+                    trashSingle(e);
                 } else if ("分享".equals(label)) {
                     sharePath(e);
                 } else if ("删除".equals(label)) {
@@ -2133,6 +2231,11 @@ public class FileBrowserPanel extends LinearLayout {
         items.add("剪切");
         items.add("粘贴");
         items.add("重命名");
+        items.add("压缩");
+        if (isArchive(e)) {
+            items.add("解压");
+        }
+        items.add("移入回收站");
         items.add("删除");
         items.add("chmod");
         items.add("属性");
@@ -2162,6 +2265,12 @@ public class FileBrowserPanel extends LinearLayout {
                     toast("已剪切：" + e.name);
                 } else if ("粘贴".equals(label)) {
                     paste();
+                } else if ("压缩".equals(label)) {
+                    zipSingle(e);
+                } else if ("解压".equals(label)) {
+                    unzipSingle(e);
+                } else if ("移入回收站".equals(label)) {
+                    trashSingle(e);
                 } else if ("重命名".equals(label)) {
                     promptRename(e);
                 } else if ("删除".equals(label)) {

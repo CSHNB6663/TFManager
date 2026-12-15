@@ -2354,6 +2354,27 @@ public class MainActivity extends Activity {
                         showTerminal(true);
                     }
                 });
+        tools.iconClickRow(resId("ic_nav_folder"), C_ACCENT,
+                "应用管理器", "冻结 / 清数据 / 卸载", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        openPanel(new AppManagerPanel(MainActivity.this), "应用管理器");
+                    }
+                });
+        tools.iconClickRow(resId("ic_file_archive"), C_ACCENT,
+                "APK 提取备份", "备份全部已装 APK 到下载目录", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        backupAllApks();
+                    }
+                });
+        tools.iconClickRow(resId("ic_nav_home"), C_ACCENT,
+                "回收站", "恢复或彻底删除已删除文件", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showTrash();
+                    }
+                });
         tools.iconClickRow(resId("ic_nav_about"), C_ACCENT,
                 "关于 TF管理终端", "版本与使用说明", "", new MiuixPreference.OnClick() {
                     @Override
@@ -2653,6 +2674,198 @@ public class MainActivity extends Activity {
         if (mSaf != null) {
             mSaf.onActivityResult(requestCode, resultCode, data);
         }
+    }
+
+    /** 全屏面板弹窗（应用管理器等）。 */
+    private void openPanel(final android.view.View panel, String title) {
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setBackgroundColor(0xFFF7F8FA);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(20), dp(14), dp(20), dp(14));
+        TextView tv = UiConfig.text(this, title, 17f, 0xFF111111);
+        tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        bar.addView(tv, new LinearLayout.LayoutParams(0,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = UiConfig.text(this, "关闭", 15f, C_ACCENT);
+        close.setClickable(true);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        bar.addView(close);
+        col.addView(bar);
+
+        col.addView(panel, new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        d.setContentView(col);
+        Window w = d.getWindow();
+        if (w != null) {
+            int wpx = (int) (getResources().getDisplayMetrics().widthPixels * 0.96f);
+            int hpx = (int) (getResources().getDisplayMetrics().heightPixels * 0.88f);
+            w.setLayout(wpx, hpx);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.WHITE));
+        }
+        d.show();
+    }
+
+    /** 备份全部已装 APK 到下载目录。 */
+    private void backupAllApks() {
+        toast("开始备份全部 APK…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String dest = "/sdcard/Download/TF-APK备份";
+                final int n = ApkBackup.backupAll(MainActivity.this, dest);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast(n > 0 ? "已备份 " + n + " 个 APK → " + dest : "备份失败，请确认 root");
+                    }
+                });
+            }
+        }, "apk-backup").start();
+    }
+
+    /** 读取回收站并弹窗。 */
+    private void showTrash() {
+        toast("读取回收站…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final java.util.List<String[]> list = TrashBin.list();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        buildTrashDialog(list);
+                    }
+                });
+            }
+        }, "trash-list").start();
+    }
+
+    /** 回收站弹窗：列出、恢复、彻底删除、清空。 */
+    private void buildTrashDialog(final java.util.List<String[]> list) {
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setBackgroundColor(0xFFFFFFFF);
+        col.setPadding(dp(20), dp(16), dp(20), dp(14));
+
+        TextView t = UiConfig.text(this, "回收站（" + (list == null ? 0 : list.size()) + "）",
+                17f, 0xFF111111);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        col.addView(t);
+
+        ScrollView sv = new ScrollView(this);
+        final LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(rows);
+        col.addView(sv, new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, dp(360)));
+
+        if (list == null || list.isEmpty()) {
+            rows.addView(UiConfig.text(this, "回收站为空", 13f, 0xFFAAAAAA));
+        } else {
+            for (final String[] it : list) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, dp(8), 0, dp(8));
+                TextView path = UiConfig.text(this, it[1], 12.5f, 0xFF333333);
+                path.setSingleLine(true);
+                path.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                row.addView(path, new LinearLayout.LayoutParams(0,
+                        android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView rest = UiConfig.text(this, "恢复", 12.5f, C_ACCENT);
+                rest.setPadding(dp(10), 0, dp(10), 0);
+                rest.setClickable(true);
+                rest.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        d.dismiss();
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                final boolean ok = TrashBin.restore(it[0]);
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        toast(ok ? "已恢复" : "恢复失败");
+                                    }
+                                });
+                            }
+                        }, "trash-restore").start();
+                    }
+                });
+                row.addView(rest);
+                TextView del = UiConfig.text(this, "删除", 12.5f, 0xFFE53935);
+                del.setClickable(true);
+                del.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        d.dismiss();
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                final boolean ok = TrashBin.deletePermanently(it[0]);
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        toast(ok ? "已彻底删除" : "删除失败");
+                                    }
+                                });
+                            }
+                        }, "trash-del").start();
+                    }
+                });
+                row.addView(del);
+                rows.addView(row);
+            }
+        }
+
+        TextView empty = UiConfig.text(this, "清空回收站", 15f, 0xFFE53935);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, dp(12), 0, 0);
+        empty.setClickable(true);
+        empty.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final int n = TrashBin.emptyAll();
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                toast("已清空 " + n + " 项");
+                            }
+                        });
+                    }
+                }, "trash-empty").start();
+            }
+        });
+        col.addView(empty);
+
+        d.setContentView(col);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.9f),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+        }
+        d.show();
     }
 
     private void showTerminal(boolean show) {
