@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     private LinearLayout mHomePage;
     private LinearLayout mSettingsPage;
     private DualFilePanel mFiles;
+    private LanFileServer mLanServer;
     private int mTab = TAB_HOME;
     /** 上一次显示的页面，用于交叉转场。 */
     private View mLastShownPage;
@@ -2362,10 +2363,25 @@ public class MainActivity extends Activity {
                     }
                 });
         tools.iconClickRow(resId("ic_file_archive"), C_ACCENT,
-                "APK 提取备份", "备份全部已装 APK 到下载目录", "", new MiuixPreference.OnClick() {
+                "APK 提取备份", "选择应用后备份其 APK 到下载目录", "", new MiuixPreference.OnClick() {
                     @Override
                     public void onClick(View v) {
-                        backupAllApks();
+                        openPanel(new AppManagerPanel(MainActivity.this, true),
+                                "选择要备份的应用");
+                    }
+                });
+        tools.iconClickRow(resId("ic_nav_folder"), C_ACCENT,
+                "全盘文件搜索", "按文件名搜索内部存储或全盘", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showSearchPanel();
+                    }
+                });
+        tools.iconClickRow(resId("ic_nav_terminal"), C_ACCENT,
+                "局域网文件服务", "电脑浏览器访问手机文件（HTTP）", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showLanServerDialog();
                     }
                 });
         tools.iconClickRow(resId("ic_nav_home"), C_ACCENT,
@@ -2600,6 +2616,47 @@ public class MainActivity extends Activity {
         card.addView(line, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.8f))));
 
+        // 快捷命令栏：一键发送常用命令到终端
+        android.widget.HorizontalScrollView qbar = new android.widget.HorizontalScrollView(this);
+        qbar.setHorizontalScrollBarEnabled(false);
+        qbar.setBackgroundColor(0xFFFBFBFD);
+        LinearLayout qrow = new LinearLayout(this);
+        qrow.setOrientation(LinearLayout.HORIZONTAL);
+        qrow.setPadding(dp(10), dp(6), dp(10), dp(6));
+        final String[][] cmds = {
+                {"pwd", "当前目录"},
+                {"ls", "列出文件"},
+                {"df -h", "磁盘空间"},
+                {"id", "当前身份"},
+                {"getprop ro.build.version.release", "安卓版本"},
+        };
+        for (final String[] c : cmds) {
+            TextView chip = UiConfig.text(this, c[0], 12f, 0xFF3482FF);
+            android.graphics.drawable.GradientDrawable cbg =
+                    new android.graphics.drawable.GradientDrawable();
+            cbg.setColor(0xFFEAF1FF);
+            cbg.setCornerRadius(dp(16));
+            chip.setBackground(cbg);
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setClickable(true);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (mTerminal != null) {
+                        mTerminal.sendCommand(c[0]);
+                    }
+                }
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.rightMargin = dp(8);
+            qrow.addView(chip, cp);
+        }
+        qbar.addView(qrow);
+        card.addView(qbar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
         mTerminal = new TerminalPanel(this);
         mTerminal.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -2677,8 +2734,11 @@ public class MainActivity extends Activity {
     }
 
     /** 全屏面板弹窗（应用管理器等）。 */
+    private android.app.Dialog mPanelDialog;
+
     private void openPanel(final android.view.View panel, String title) {
         final android.app.Dialog d = new android.app.Dialog(this);
+        mPanelDialog = d;
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -2713,6 +2773,123 @@ public class MainActivity extends Activity {
             w.setLayout(wpx, hpx);
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
                     android.graphics.Color.WHITE));
+        }
+        d.show();
+    }
+
+    /** 全盘文件搜索面板；选中结果后跳到该文件所在目录。 */
+    private void showSearchPanel() {
+        SearchPanel sp = new SearchPanel(this, new SearchPanel.Listener() {
+            @Override
+            public void onPick(String path) {
+                try {
+                    if (mPanelDialog != null) {
+                        mPanelDialog.dismiss();
+                    }
+                    selectTab(TAB_FILES);
+                    final int slash = path == null ? -1 : path.lastIndexOf('/');
+                    if (slash > 0 && mFiles != null) {
+                        mFiles.activePane().navigateTo(path.substring(0, slash));
+                    } else if (mFiles != null && path != null) {
+                        mFiles.activePane().navigateTo(path);
+                    }
+                } catch (Throwable t) {
+                    AppLog.log("UI", "搜索跳转失败", t);
+                }
+            }
+        });
+        openPanel(sp, "全盘文件搜索");
+    }
+
+    /** 局域网文件服务（HTTP）：显示地址，启停。 */
+    private void showLanServerDialog() {
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setBackgroundColor(0xFFFFFFFF);
+        col.setPadding(dp(20), dp(16), dp(20), dp(16));
+
+        TextView t = UiConfig.text(this, "局域网文件服务", 17f, 0xFF111111);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        col.addView(t);
+
+        final TextView info = UiConfig.text(this, "点击下方按钮启动服务", 13f, 0xFF666666);
+        info.setPadding(0, dp(10), 0, dp(10));
+        col.addView(info);
+
+        final TextView hint = UiConfig.text(this,
+                "启动后在同 Wi-Fi 的电脑浏览器打开上面的地址：\n"
+                        + "· 点文件即可下载\n· curl -T 文件名 地址 可上传",
+                12f, 0xFF888888);
+        hint.setPadding(0, 0, 0, dp(12));
+        col.addView(hint);
+
+        TextView btn = UiConfig.text(this, "启动服务", 15f, 0xFFFFFFFF);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(C_ACCENT);
+        bg.setCornerRadius(dp(14));
+        btn.setBackground(bg);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(16), dp(10), dp(16), dp(10));
+        btn.setClickable(true);
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (mLanServer != null && mLanServer.isRunning()) {
+                    mLanServer.stop();
+                    mLanServer = null;
+                    info.setText("已停止");
+                    ((TextView) v).setText("启动服务");
+                    return;
+                }
+                String ip = LanFileServer.wifiIp();
+                if (ip == null) {
+                    info.setText("未获取到 WiFi IP，请先连上 Wi-Fi");
+                    return;
+                }
+                LanFileServer srv = null;
+                for (int port = 8080; port < 8090 && srv == null; port++) {
+                    srv = LanFileServer.start(port, "/storage/emulated/0");
+                }
+                if (srv == null) {
+                    info.setText("启动失败（端口被占用或权限不足）");
+                    return;
+                }
+                mLanServer = srv;
+                info.setText("http://" + ip + ":" + srv.getPort() + "\n"
+                        + "根目录：/storage/emulated/0");
+                ((TextView) v).setText("停止服务");
+            }
+        });
+        col.addView(btn, new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView close = UiConfig.text(this, "关闭", 15f, C_ACCENT);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(0, dp(12), 0, 0);
+        close.setClickable(true);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // 关弹窗时自动停掉服务，避免端口一直占用
+                if (mLanServer != null && mLanServer.isRunning()) {
+                    mLanServer.stop();
+                    mLanServer = null;
+                }
+                d.dismiss();
+            }
+        });
+        col.addView(close);
+
+        d.setContentView(col);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
         }
         d.show();
     }

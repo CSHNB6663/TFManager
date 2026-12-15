@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -11,8 +12,8 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -22,16 +23,19 @@ import android.widget.Toast;
 
 import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
 /**
  * 应用管理器面板：枚举已安装应用，支持搜索、显示/隐藏系统应用，
- * 以及冻结/解冻、清数据、卸载。
+ * 以及冻结/解冻、清数据、卸载、提取 APK。
  *
- * <p>只依赖 Android 标准控件 + {@link Shell} + {@link AppLog}，不依赖项目内其它 UI 类。</p>
+ * <p>另有「备份模式」构造器 {@link #AppManagerPanel(Context, boolean)}：
+ * 每行带勾选框，底部「全选 / 备份选中」，用于按需备份 APK（不再一键全备）。</p>
  */
 public class AppManagerPanel extends LinearLayout {
 
@@ -44,36 +48,198 @@ public class AppManagerPanel extends LinearLayout {
         boolean enabled;
     }
 
+    private static final int C_TEXT = 0xFF16181C;
+    private static final int C_DIM = 0xFF8A9099;
+    private static final int C_ACCENT = 0xFF3482FF;
+    private static final int C_DIVIDER = 0x12000000;
+
     private final Context mCtx;
     private final PackageManager mPm;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
 
     private EditText mSearch;
-    private Button mToggleSystem;
+    private TextView mToggleSystem;
     private ListView mList;
 
     private final List<AppInfo> mAll = new ArrayList<AppInfo>();
     private final List<AppInfo> mVisible = new ArrayList<AppInfo>();
-    private final BaseAdapter mAdapter;
+    private BaseAdapter mAdapter;
 
     private boolean mShowSystem = false;
     private String mQuery = "";
 
+    /** 备份模式：行前带勾选框，底部「全选 / 备份选中」。 */
+    private final boolean mBackupMode;
+    private final HashSet<String> mChecked = new HashSet<String>();
+    private TextView mBtnAll;
+    private TextView mBtnBackup;
+    private TextView mCountText;
+
+    /** 行动作菜单回调（普通模式用）。 */
+    private void showActions(final AppInfo info) {
+        final String[] items = new String[]{
+                info.enabled ? "冻结应用" : "解冻应用",
+                "清除数据",
+                "提取 APK",
+                "卸载应用"
+        };
+        final android.app.Dialog d = new android.app.Dialog(mCtx);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        LinearLayout col = new LinearLayout(mCtx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(dp(20));
+        col.setBackground(bg);
+        col.setPadding(dp(18), dp(16), dp(18), dp(10));
+
+        TextView title = new TextView(mCtx);
+        title.setText(info.label);
+        title.setTextColor(C_TEXT);
+        title.setTextSize(16);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(title);
+
+        TextView sub = new TextView(mCtx);
+        sub.setText(info.pkg);
+        sub.setTextColor(C_DIM);
+        sub.setTextSize(11.5f);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        col.addView(sub);
+
+        for (int i = 0; i < items.length; i++) {
+            final String label = items[i];
+            TextView row = new TextView(mCtx);
+            row.setText(label);
+            row.setTextSize(15f);
+            row.setTextColor("卸载应用".equals(label) ? 0xFFE53935 : C_TEXT);
+            row.setPadding(dp(2), dp(12), dp(2), dp(12));
+            row.setClickable(true);
+            row.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if ("冻结应用".equals(label)) {
+                        runAction(info, "冻结", "pm disable-user --user 0 " + Shell.quote(info.pkg));
+                    } else if ("解冻应用".equals(label)) {
+                        runAction(info, "解冻", "pm enable " + Shell.quote(info.pkg));
+                    } else if ("清除数据".equals(label)) {
+                        runAction(info, "清数据", "pm clear " + Shell.quote(info.pkg));
+                    } else if ("卸载应用".equals(label)) {
+                        runAction(info, "卸载", "pm uninstall --user 0 " + Shell.quote(info.pkg));
+                    } else if ("提取 APK".equals(label)) {
+                        extractApk(info);
+                    }
+                }
+            });
+            col.addView(row);
+            View sep = new View(mCtx);
+            sep.setBackgroundColor(C_DIVIDER);
+            col.addView(sep, new LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+        }
+
+        TextView cancel = new TextView(mCtx);
+        cancel.setText("取消");
+        cancel.setTextSize(15f);
+        cancel.setTextColor(C_ACCENT);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(12), 0, dp(6));
+        cancel.setClickable(true);
+        cancel.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        col.addView(cancel);
+
+        d.setContentView(col);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            w.setLayout((int) (mCtx.getResources().getDisplayMetrics().widthPixels * 0.82f),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+        d.show();
+    }
+
+    /** 提取单个应用的 APK 到下载目录。 */
+    private void extractApk(final AppInfo info) {
+        toast("正在提取 " + info.label + " …");
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String saved = ApkBackup.backup(mCtx, info.pkg,
+                        "/sdcard/Download/TF-APK备份");
+                mHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast(saved == null ? "提取失败" : "已保存：" + saved);
+                    }
+                });
+            }
+        }, "apkmgr-extract");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void toast(String s) {
+        try {
+            Toast.makeText(mCtx, s, Toast.LENGTH_LONG).show();
+        } catch (Throwable ignored) {
+        }
+    }
+
     public AppManagerPanel(Context ctx) {
+        this(ctx, false);
+    }
+
+    /**
+     * @param backupMode true = 备份模式（勾选应用 → 备份选中），false = 管理模式
+     */
+    public AppManagerPanel(Context ctx, boolean backupMode) {
         super(ctx);
         mCtx = ctx;
+        mBackupMode = backupMode;
         mPm = ctx.getPackageManager();
 
         setOrientation(LinearLayout.VERTICAL);
+        setBackgroundColor(0xFFFFFFFF);
+        setPadding(dp(14), dp(8), dp(14), dp(10));
 
+        // ---- 搜索框 ----
         mSearch = new EditText(ctx);
-        mSearch.setHint("搜索应用名或包名");
+        mSearch.setHint("搜索应用名 / 包名");
         mSearch.setSingleLine(true);
-        addView(mSearch, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        mSearch.setTextSize(14.5f);
+        mSearch.setTextColor(C_TEXT);
+        mSearch.setHintTextColor(0xFFAAAAAA);
+        GradientDrawable fbg = new GradientDrawable();
+        fbg.setColor(0xFFF2F3F5);
+        fbg.setCornerRadius(dp(12));
+        mSearch.setBackground(fbg);
+        mSearch.setPadding(dp(12), dp(9), dp(12), dp(9));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(4);
+        addView(mSearch, slp);
 
-        mToggleSystem = new Button(ctx);
-        mToggleSystem.setText("显示系统应用");
+        // ---- 第二行：系统应用开关（+ 备份模式的全选/备份按钮）----
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(8);
+        blp.bottomMargin = dp(4);
+
+        mToggleSystem = makePill("显示系统应用", 0xFFEAF1FF, C_ACCENT);
         mToggleSystem.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -82,10 +248,53 @@ public class AppManagerPanel extends LinearLayout {
                 applyFilter();
             }
         });
-        addView(mToggleSystem, new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        bar.addView(mToggleSystem);
 
+        mCountText = new TextView(ctx);
+        mCountText.setTextSize(11.5f);
+        mCountText.setTextColor(C_DIM);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
+                LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = dp(10);
+        bar.addView(mCountText, clp);
+
+        if (backupMode) {
+            mBtnAll = makePill("全选", 0xFFF1F3F5, C_TEXT);
+            mBtnAll.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean allChecked = mChecked.size() >= mVisible.size();
+                    mChecked.clear();
+                    if (!allChecked) {
+                        for (AppInfo a : mVisible) {
+                            mChecked.add(a.pkg);
+                        }
+                    }
+                    updateBackupBar();
+                    mAdapter.notifyDataSetChanged();
+                }
+            });
+            bar.addView(mBtnAll);
+
+            mBtnBackup = makePill("备份选中", C_ACCENT, 0xFFFFFFFF);
+            mBtnBackup.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    doBackupChecked();
+                }
+            });
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            bp.leftMargin = dp(8);
+            bar.addView(mBtnBackup, bp);
+        }
+        addView(bar, blp);
+
+        // ---- 列表 ----
         mList = new ListView(ctx);
+        mList.setDivider(null);
+        mList.setDividerHeight(0);
+        mList.setCacheColorHint(0);
         addView(mList, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -109,29 +318,41 @@ public class AppManagerPanel extends LinearLayout {
             public View getView(int position, View convertView, android.view.ViewGroup parent) {
                 final AppInfo info = mVisible.get(position);
 
+                LinearLayout wrap = new LinearLayout(mCtx);
+                wrap.setOrientation(LinearLayout.VERTICAL);
+
                 LinearLayout row = new LinearLayout(mCtx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(8), dp(6), dp(8), dp(6));
+                row.setPadding(dp(2), dp(8), dp(2), dp(8));
+
+                if (mBackupMode) {
+                    final TextView box = new TextView(mCtx);
+                    boolean on = mChecked.contains(info.pkg);
+                    box.setText(on ? "☑" : "☐");
+                    box.setTextSize(20);
+                    box.setTextColor(on ? C_ACCENT : 0xFFB9BEC5);
+                    box.setPadding(0, 0, dp(6), 0);
+                    row.addView(box);
+                }
 
                 ImageView icon = new ImageView(mCtx);
                 icon.setImageDrawable(info.icon);
-                LinearLayout.LayoutParams iconLp =
-                        new LinearLayout.LayoutParams(dp(40), dp(40));
-                row.addView(icon, iconLp);
+                row.addView(icon, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
                 LinearLayout mid = new LinearLayout(mCtx);
                 mid.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams midLp =
                         new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-                midLp.leftMargin = dp(10);
+                midLp.leftMargin = dp(12);
                 midLp.rightMargin = dp(8);
 
                 TextView label = new TextView(mCtx);
                 label.setText(info.label);
                 label.setSingleLine(true);
                 label.setEllipsize(TextUtils.TruncateAt.END);
-                label.setTextSize(15);
+                label.setTextSize(15f);
+                label.setTextColor(C_TEXT);
                 mid.addView(label, new LinearLayout.LayoutParams(
                         LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -139,59 +360,45 @@ public class AppManagerPanel extends LinearLayout {
                 pkg.setText(info.pkg);
                 pkg.setSingleLine(true);
                 pkg.setEllipsize(TextUtils.TruncateAt.END);
-                pkg.setTextSize(12);
-                pkg.setTextColor(0xFF888888);
+                pkg.setTextSize(11.5f);
+                pkg.setTextColor(C_DIM);
                 mid.addView(pkg, new LinearLayout.LayoutParams(
                         LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
                 row.addView(mid, midLp);
 
-                LinearLayout ops = new LinearLayout(mCtx);
-                ops.setOrientation(LinearLayout.HORIZONTAL);
-                ops.setGravity(Gravity.CENTER_VERTICAL);
-
-                Button freeze = makeSmallButton(info.enabled ? "冻结" : "解冻");
-                freeze.setTag(info);
-                freeze.setOnClickListener(new OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        AppInfo ai = (AppInfo) v.getTag();
-                        if (ai.enabled) {
-                            runAction(ai, "冻结",
-                                    "pm disable-user --user 0 " + Shell.quote(ai.pkg));
-                        } else {
-                            runAction(ai, "解冻", "pm enable " + Shell.quote(ai.pkg));
+                if (mBackupMode) {
+                    row.setClickable(true);
+                    row.setOnClickListener(new OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (mChecked.contains(info.pkg)) {
+                                mChecked.remove(info.pkg);
+                            } else {
+                                mChecked.add(info.pkg);
+                            }
+                            updateBackupBar();
+                            mAdapter.notifyDataSetChanged();
                         }
-                    }
-                });
-                ops.addView(freeze);
+                    });
+                } else {
+                    TextView ops = makePill("操作", 0xFFF1F3F5, C_TEXT);
+                    ops.setOnClickListener(new OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            showActions(info);
+                        }
+                    });
+                    row.addView(ops);
+                }
 
-                Button clear = makeSmallButton("清数据");
-                clear.setTag(info);
-                clear.setOnClickListener(new OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        AppInfo ai = (AppInfo) v.getTag();
-                        runAction(ai, "清数据", "pm clear " + Shell.quote(ai.pkg));
-                    }
-                });
-                ops.addView(clear);
+                wrap.addView(row);
 
-                Button uninstall = makeSmallButton("卸载");
-                uninstall.setTag(info);
-                uninstall.setOnClickListener(new OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        AppInfo ai = (AppInfo) v.getTag();
-                        runAction(ai, "卸载", "pm uninstall --user 0 " + Shell.quote(ai.pkg));
-                    }
-                });
-                ops.addView(uninstall);
-
-                row.addView(ops, new LinearLayout.LayoutParams(
-                        LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-
-                return row;
+                View sep = new View(mCtx);
+                sep.setBackgroundColor(C_DIVIDER);
+                wrap.addView(sep, new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+                return wrap;
             }
         };
         mList.setAdapter(mAdapter);
@@ -212,19 +419,76 @@ public class AppManagerPanel extends LinearLayout {
             }
         });
 
+        updateBackupBar();
         loadApps();
     }
 
-    private Button makeSmallButton(String text) {
-        Button b = new Button(mCtx);
-        b.setText(text);
-        b.setTextSize(12);
-        b.setMinWidth(0);
-        b.setMinHeight(0);
-        b.setMinimumWidth(0);
-        b.setMinimumHeight(0);
-        b.setPadding(dp(6), dp(4), dp(6), dp(4));
-        return b;
+    /** 圆角小胶囊按钮。 */
+    private TextView makePill(String text, int bgColor, int textColor) {
+        TextView tv = new TextView(mCtx);
+        tv.setText(text);
+        tv.setTextSize(12.5f);
+        tv.setTextColor(textColor);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bgColor);
+        g.setCornerRadius(dp(14));
+        tv.setBackground(g);
+        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tv.setClickable(true);
+        return tv;
+    }
+
+    /** 备份模式底部状态更新：全选按钮文字 + 计数 + 备份按钮可用性。 */
+    private void updateBackupBar() {
+        if (!mBackupMode) {
+            return;
+        }
+        int n = mChecked.size();
+        if (mBtnAll != null) {
+            mBtnAll.setText(n >= mVisible.size() && mVisible.size() > 0 ? "取消全选" : "全选");
+        }
+        if (mBtnBackup != null) {
+            mBtnBackup.setText(n > 0 ? "备份选中 (" + n + ")" : "备份选中");
+            mBtnBackup.setAlpha(n > 0 ? 1f : 0.45f);
+        }
+    }
+
+    /** 备份选中的 APK 到下载目录。 */
+    private void doBackupChecked() {
+        if (mChecked.isEmpty()) {
+            toast("请先勾选应用");
+            return;
+        }
+        final List<String> pkgs = new ArrayList<String>(mChecked);
+        toast("开始备份 " + pkgs.size() + " 个 APK…");
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int ok = 0;
+                for (int i = 0; i < pkgs.size(); i++) {
+                    String p = pkgs.get(i);
+                    try {
+                        String saved = ApkBackup.backup(mCtx, p,
+                                "/sdcard/Download/TF-APK备份");
+                        if (saved != null) {
+                            ok++;
+                        }
+                    } catch (Throwable e) {
+                        AppLog.log("APKMGR", "备份失败: " + p, e);
+                    }
+                }
+                final int done = ok;
+                mHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast("已备份 " + done + "/" + pkgs.size()
+                                + " → /sdcard/Download/TF-APK备份");
+                    }
+                });
+            }
+        }, "apkmgr-backup");
+        t.setDaemon(true);
+        t.start();
     }
 
     private int dp(int v) {
@@ -309,6 +573,10 @@ public class AppManagerPanel extends LinearLayout {
             }
             mVisible.add(info);
         }
+        if (mCountText != null) {
+            mCountText.setText("共 " + mVisible.size() + " 个");
+        }
+        updateBackupBar();
         mAdapter.notifyDataSetChanged();
     }
 

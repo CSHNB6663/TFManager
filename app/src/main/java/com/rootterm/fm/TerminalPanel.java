@@ -1030,6 +1030,22 @@ public class TerminalPanel extends LinearLayout {
         });
     }
 
+    /** 从外部（如快捷命令栏）发送一条命令到终端。 */
+    public void sendCommand(final String cmd) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                if (inputView == null || cmd == null) {
+                    return;
+                }
+                inputView.setText(cmd);
+                inputView.setSelection(cmd.length());
+                inputView.requestFocus();
+                submit();
+            }
+        });
+    }
+
     private void submit() {
         if (inputView == null) {
             return;

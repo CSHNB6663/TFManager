@@ -2086,6 +2086,31 @@ public class FileBrowserPanel extends LinearLayout {
         }
     }
 
+    /** 十六进制编辑器（独立面板，弹窗展示）。 */
+    private void openHex(final Entry e) {
+        if (e == null || e.path == null) {
+            return;
+        }
+        final android.app.Dialog d = new android.app.Dialog(getContext());
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        HexEditorPanel hex = new HexEditorPanel(getContext());
+        hex.open(e.path);
+        android.widget.LinearLayout root = new android.widget.LinearLayout(getContext());
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFFFFFFF);
+        root.addView(hex, new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        d.setContentView(root);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.WHITE));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.96f),
+                    (int) (getResources().getDisplayMetrics().heightPixels * 0.85f));
+        }
+        d.show();
+    }
+
     /** 是否是压缩包（zip / tar / tgz / tar.gz）。 */
     private boolean isArchive(Entry e) {
         if (e == null || e.isDir) {
@@ -2184,6 +2209,7 @@ public class FileBrowserPanel extends LinearLayout {
         if (isExecutable(e)) {
             items.add("以 root 运行");
         }
+        items.add("十六进制");
         items.add("压缩");
         if (isArchive(e)) {
             items.add("解压");
@@ -2207,6 +2233,8 @@ public class FileBrowserPanel extends LinearLayout {
                     openEditor(e);
                 } else if ("以 root 运行".equals(label)) {
                     runScript(e, true);
+                } else if ("十六进制".equals(label)) {
+                    openHex(e);
                 } else if ("压缩".equals(label)) {
                     zipSingle(e);
                 } else if ("解压".equals(label)) {
@@ -2231,6 +2259,7 @@ public class FileBrowserPanel extends LinearLayout {
         items.add("剪切");
         items.add("粘贴");
         items.add("重命名");
+        items.add("十六进制");
         items.add("压缩");
         if (isArchive(e)) {
             items.add("解压");
