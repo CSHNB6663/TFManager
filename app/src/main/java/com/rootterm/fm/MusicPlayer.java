@@ -35,6 +35,8 @@ public final class MusicPlayer {
     }
 
     private static MusicPlayer sInstance;
+    /** MediaSession：让系统媒体控制 / 澎湃OS 超级岛能接管播放状态。 */
+    private android.media.session.MediaSession mSession;
 
     private final List<File> mQueue = new ArrayList<File>();
     private int mIndex = -1;
@@ -306,6 +308,90 @@ public final class MusicPlayer {
         postNotification();
     }
 
+    /** 懒创建 MediaSession（系统媒体控制、超级岛都靠它识别播放状态）。 */
+    private void ensureSession() {
+        if (mSession != null || appCtx == null) {
+            return;
+        }
+        try {
+            mSession = new android.media.session.MediaSession(appCtx, "TFMusicPlayer");
+            mSession.setCallback(new android.media.session.MediaSession.Callback() {
+                @Override
+                public void onPlay() {
+                    if (!isPlaying()) {
+                        toggle();
+                    }
+                }
+
+                @Override
+                public void onPause() {
+                    if (isPlaying()) {
+                        toggle();
+                    }
+                }
+
+                @Override
+                public void onSkipToNext() {
+                    next();
+                }
+
+                @Override
+                public void onSkipToPrevious() {
+                    prev();
+                }
+
+                @Override
+                public void onSeekTo(long pos) {
+                    seekTo((int) pos);
+                }
+
+                @Override
+                public void onStop() {
+                    stop();
+                }
+            });
+        } catch (Throwable t) {
+            AppLog.log("PLAY", "MediaSession 创建失败", t);
+            mSession = null;
+        }
+    }
+
+    /** 同步播放状态 / 元数据到 MediaSession。 */
+    private void syncMediaSession(File cur) {
+        ensureSession();
+        if (mSession == null || cur == null) {
+            return;
+        }
+        try {
+            android.media.session.PlaybackState.Builder sb =
+                    new android.media.session.PlaybackState.Builder();
+            sb.setState(isPlaying()
+                            ? android.media.session.PlaybackState.STATE_PLAYING
+                            : android.media.session.PlaybackState.STATE_PAUSED,
+                    position(), isPlaying() ? 1f : 0f);
+            sb.setActions(android.media.session.PlaybackState.ACTION_PLAY
+                    | android.media.session.PlaybackState.ACTION_PAUSE
+                    | android.media.session.PlaybackState.ACTION_PLAY_PAUSE
+                    | android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT
+                    | android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                    | android.media.session.PlaybackState.ACTION_SEEK_TO
+                    | android.media.session.PlaybackState.ACTION_STOP);
+            mSession.setPlaybackState(sb.build());
+
+            android.media.MediaMetadata.Builder mb = new android.media.MediaMetadata.Builder();
+            String[] parts = splitName(cur.getName());
+            mb.putString(android.media.MediaMetadata.METADATA_KEY_TITLE, cleanName(cur.getName()));
+            if (parts[0] != null && parts[0].length() > 0) {
+                mb.putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, parts[0]);
+            }
+            mb.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration());
+            mSession.setMetadata(mb.build());
+            mSession.setActive(true);
+        } catch (Throwable t) {
+            AppLog.log("PLAY", "MediaSession 更新失败", t);
+        }
+    }
+
     private void postNotification() {
         if (appCtx == null) {
             return;
@@ -345,6 +431,17 @@ public final class MusicPlayer {
             b.addAction(new android.app.Notification.Action.Builder(
                     android.R.drawable.ic_media_next, "下一首",
                     actionIntent(ACTION_NEXT)).build());
+
+            syncMediaSession(cur);
+            if (mSession != null) {
+                try {
+                    b.setStyle(new android.app.Notification.MediaStyle()
+                            .setMediaSession(mSession.getSessionToken())
+                            .setShowActionsInCompactView(0, 1, 2));
+                } catch (Throwable t) {
+                    AppLog.log("PLAY", "MediaStyle 设置失败", t);
+                }
+            }
 
             nm.notify(NOTIF_ID, b.build());
         } catch (Throwable t) {
