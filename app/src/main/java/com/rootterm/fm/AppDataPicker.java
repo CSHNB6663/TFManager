@@ -80,40 +80,38 @@ public final class AppDataPicker {
                     PackageManager pm = app.getPackageManager();
                     List<ApplicationInfo> apps = pm.getInstalledApplications(0);
 
-                    // ---- 一次性预取：合并成单次 shell 调用（每次 su 启动要 1~3 秒，
-                    // 逐 user 调用是「读取慢」的根源）----
-                    // 命令：对每个 user 目录输出一行标记 + ls 结果
-                    List<String> usersFinal = new ArrayList<String>();
-                    List<java.util.HashSet<String>> pkgSets = new ArrayList<java.util.HashSet<String>>();
-
-                    String script = "for d in /data/user/*; do echo \"__U:$d\"; ls \"$d\" 2>/dev/null; done";
-                    String combined = Shell.execSync(script, 15000);
-                    if (combined != null && !combined.trim().isEmpty()) {
-                        String curUser = null;
-                        java.util.HashSet<String> cur = null;
-                        for (String line : combined.split("\n")) {
-                            String t = line == null ? "" : line.trim();
-                            if (t.startsWith("__U:")) {
-                                String full = t.substring(4).trim();
-                                String u = full.substring(full.lastIndexOf('/') + 1);
-                                curUser = u;
-                                cur = new java.util.HashSet<String>();
-                                usersFinal.add(u);
-                                pkgSets.add(cur);
-                                continue;
-                            }
-                            if (cur != null && !t.isEmpty() && !"lost+found".equals(t)) {
-                                cur.add(t);
+                    // ---- 先拿 user 列表（一次 shell）----
+                    List<String> users = new ArrayList<String>();
+                    String usersOut = Shell.execSync("ls /data/user 2>/dev/null", 8000);
+                    if (usersOut != null) {
+                        for (String uRaw : usersOut.trim().split("\\s+")) {
+                            if (!uRaw.isEmpty()) {
+                                users.add(uRaw);
                             }
                         }
                     }
-                    if (usersFinal.isEmpty()) {
-                        // 兜底：主用户（PackageManager dataDir 本身就是权威）
-                        usersFinal.add("0");
-                        pkgSets.add(new java.util.HashSet<String>());
+                    if (users.isEmpty()) {
+                        users.add("0");
                     }
 
-                    // ---- 应用 × user 生成条目 ----
+                    // ---- 收集应用信息 + 候选路径 ----
+                    // 之前的教训：
+                    //  1) 只信 PackageManager.dataDir → 有些包目录从未创建（com.xiaomi.scanner）
+                    //  2) 只信 ls /data/user/0 → 这台设备 root 下只扫到 3 个目录，
+                    //     其余应用数据其实在别处（/data/data/<pkg> 或其它 user）
+                    // 正确做法：候选路径全部列出，一次 shell 批量 [ -d ] 探测存在性，
+                    // 三个来源取交集：PackageManager + /data/data + /data/user/*
+                    final List<String> recLabel = new ArrayList<String>();
+                    final List<String> recPkg = new ArrayList<String>();
+                    final List<String> recDataDir = new ArrayList<String>();
+                    final List<android.graphics.drawable.Drawable> recIcon =
+                            new ArrayList<android.graphics.drawable.Drawable>();
+                    final List<Boolean> recSys = new ArrayList<Boolean>();
+
+                    // path -> 应用序号（候选去重）
+                    java.util.LinkedHashMap<String, Integer> candMap =
+                            new java.util.LinkedHashMap<String, Integer>();
+
                     for (ApplicationInfo ai : apps) {
                         String label;
                         try {
@@ -127,23 +125,97 @@ public final class AppDataPicker {
                         } catch (Throwable ignored) {
                             icon = pm.getApplicationIcon("android");
                         }
+                        String dataDir = ai.dataDir == null ? "" : ai.dataDir;
+                        int idx = recLabel.size();
+                        recLabel.add(label);
+                        recPkg.add(ai.packageName);
+                        recDataDir.add(dataDir);
+                        recIcon.add(icon);
+                        recSys.add((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
 
-                        boolean isSys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
-                        for (int i = 0; i < usersFinal.size(); i++) {
-                            String u = usersFinal.get(i);
-                            java.util.HashSet<String> set = pkgSets.get(i);
-                            // 一律以真实扫描结果为准：/data/user/<u>/<pkg> 存在才列出。
-                            // 之前 user 0 无条件信任 PackageManager 会把
-                            // dataDir 从未创建过的包（如 com.xiaomi.scanner）也列出来，
-                            // 点进去就是 ls: No such file or directory。
-                            if (!set.contains(ai.packageName)) {
-                                continue;
+                        if (!dataDir.isEmpty() && !candMap.containsKey(dataDir)) {
+                            candMap.put(dataDir, idx);
+                        }
+                        String dd = "/data/data/" + ai.packageName;
+                        if (!candMap.containsKey(dd)) {
+                            candMap.put(dd, idx);
+                        }
+                        for (String u : users) {
+                            String up = "/data/user/" + u + "/" + ai.packageName;
+                            if (!candMap.containsKey(up)) {
+                                candMap.put(up, idx);
                             }
-                            String path = "/data/user/" + u + "/" + ai.packageName;
-                            items.add(new Item(icon, label, ai.packageName, path,
-                                    Integer.parseInt(u), isSys));
                         }
                     }
+
+                    // ---- 写候选清单到缓存文件，一次 shell 批量探测存在性 ----
+                    java.util.HashSet<String> existing = new java.util.HashSet<String>();
+                    try {
+                        java.io.File candFile = new java.io.File(
+                                app.getCacheDir(), "appdata-cand.txt");
+                        java.io.FileWriter fw = new java.io.FileWriter(candFile);
+                        try {
+                            for (String cp : candMap.keySet()) {
+                                fw.write(cp);
+                                fw.write("\n");
+                            }
+                        } finally {
+                            fw.close();
+                        }
+                        String probe = Shell.execSync(
+                                "while IFS= read -r p; do [ -d \"$p\" ] && echo \"$p\"; done < "
+                                        + Shell.quote(candFile.getAbsolutePath()), 25000);
+                        if (probe != null) {
+                            for (String p2 : probe.trim().split("\n")) {
+                                if (!p2.trim().isEmpty()) {
+                                    existing.add(p2.trim());
+                                }
+                            }
+                        }
+                        candFile.delete();
+                    } catch (Throwable t2) {
+                        AppLog.log("APPS", "批量探测失败", t2);
+                    }
+
+                    // ---- 生成条目：优先 dataDir，其次 /data/user/0/<pkg>，再 /data/data/<pkg> ----
+                    for (int idx = 0; idx < recPkg.size(); idx++) {
+                        String pkg = recPkg.get(idx);
+                        String dataDir = recDataDir.get(idx);
+                        String label = recLabel.get(idx);
+                        android.graphics.drawable.Drawable icon = recIcon.get(idx);
+                        boolean isSys = recSys.get(idx).booleanValue();
+
+                        String primary = null;
+                        if (!dataDir.isEmpty() && existing.contains(dataDir)) {
+                            primary = dataDir;
+                        }
+                        String u0 = "/data/user/0/" + pkg;
+                        if (primary == null && existing.contains(u0)) {
+                            primary = u0;
+                        }
+                        String dd = "/data/data/" + pkg;
+                        if (primary == null && existing.contains(dd)) {
+                            primary = dd;
+                        }
+                        if (primary == null) {
+                            continue;   // 没有任何真实数据目录，不列
+                        }
+                        items.add(new Item(icon, label, pkg, primary, 0, isSys));
+                        for (String u : users) {
+                            if ("0".equals(u)) {
+                                continue;
+                            }
+                            String up = "/data/user/" + u + "/" + pkg;
+                            if (existing.contains(up)) {
+                                items.add(new Item(icon, label, pkg, up,
+                                        Integer.parseInt(u), isSys));
+                            }
+                        }
+                    }
+                    AppLog.log("APPS", "apps=" + recPkg.size()
+                            + " cand=" + candMap.size()
+                            + " exist=" + existing.size()
+                            + " items=" + items.size());
                 } catch (Throwable t) {
                     AppLog.log("APPS", "枚举失败", t);
                 }
