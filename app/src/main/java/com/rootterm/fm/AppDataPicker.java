@@ -50,15 +50,22 @@ public final class AppDataPicker {
         public final String path;       // 完整数据目录
         public final int user;          // android user id
         public final boolean system;    // 是否系统应用
+        public final boolean noData;    // 数据目录不存在（只能看 APK 目录 / 运行库）
+        public final String apkDir;     // APK 所在目录（/data/app/…），兜底
+        public final String libDir;     // 运行库目录（lib/arm64），兜底
 
         Item(android.graphics.drawable.Drawable icon, String label, String pkg,
-             String path, int user, boolean system) {
+             String path, int user, boolean system,
+             boolean noData, String apkDir, String libDir) {
             this.icon = icon;
             this.label = label;
             this.pkg = pkg;
             this.path = path;
             this.user = user;
             this.system = system;
+            this.noData = noData;
+            this.apkDir = apkDir;
+            this.libDir = libDir;
         }
     }
 
@@ -121,6 +128,8 @@ public final class AppDataPicker {
                             new ArrayList<android.graphics.drawable.Drawable>();
                     final List<Boolean> recSys = new ArrayList<Boolean>();
                     final List<List<String>> candsPerApp = new ArrayList<List<String>>();
+                    final List<String> recApkDir = new ArrayList<String>();
+                    final List<String> recLibDir = new ArrayList<String>();
                     java.util.LinkedHashMap<String, Integer> candMap =
                             new java.util.LinkedHashMap<String, Integer>();
 
@@ -138,6 +147,20 @@ public final class AppDataPicker {
                             icon = pm.getApplicationIcon("android");
                         }
                         String dataDir = ai.dataDir == null ? "" : ai.dataDir;
+                        String apkDir = "";
+                        try {
+                            String sd = ai.sourceDir;
+                            if (sd != null) {
+                                int sl = sd.lastIndexOf('/');
+                                if (sl > 0) {
+                                    apkDir = sd.substring(0, sl);
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        String libDir = ai.nativeLibraryDir == null ? "" : ai.nativeLibraryDir;
+                        recApkDir.add(apkDir);
+                        recLibDir.add(libDir);
                         int idx = recLabel.size();
                         recLabel.add(label);
                         recPkg.add(ai.packageName);
@@ -223,13 +246,16 @@ public final class AppDataPicker {
                         if (path.isEmpty()) {
                             path = "/data/user/0/" + pkg;
                         }
+                        boolean found = false;
                         for (String c : cands) {
                             if (existing.contains(c)) {
                                 path = c;
+                                found = true;
                                 break;
                             }
                         }
-                        items.add(new Item(icon, label, pkg, path, 0, isSys));
+                        items.add(new Item(icon, label, pkg, path, 0, isSys,
+                                !found, recApkDir.get(idx), recLibDir.get(idx)));
                     }
                     AppLog.log("APPS", "apps=" + recPkg.size()
                             + " cand=" + candMap.size()
@@ -522,28 +548,34 @@ public final class AppDataPicker {
             @Override
             public void onClick(View v) {
                 d.dismiss();
-                // 探测：不存在时自动尝试 /data/data/<pkg>
-                String probe = Shell.execSync(
-                        "ls " + Shell.quote(e.path) + " >/dev/null 2>&1 && echo __OK__ || echo __NO__",
-                        10000);
-                if (probe != null && probe.contains("__OK__")) {
-                    panel.navigateTo(e.path);
-                    return;
-                }
-                String alt = "/data/data/" + e.pkg;
-                String altProbe = Shell.execSync(
-                        "ls " + Shell.quote(alt) + " >/dev/null 2>&1 && echo __OK__ || echo __NO__",
-                        10000);
-                if (altProbe != null && altProbe.contains("__OK__")) {
-                    android.widget.Toast.makeText(c,
-                            "已切换到实际路径 " + alt,
-                            android.widget.Toast.LENGTH_LONG).show();
-                    panel.navigateTo(alt);
-                    return;
-                }
-                android.widget.Toast.makeText(c,
-                        "无法读取 " + e.path + "\n已尝试 " + alt,
-                        android.widget.Toast.LENGTH_LONG).show();
+                // 探测放后台线程，别卡 UI
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String target = pickJumpTarget(e);
+                        android.os.Handler h =
+                                new android.os.Handler(android.os.Looper.getMainLooper());
+                        h.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (target == null) {
+                                    android.widget.Toast.makeText(c,
+                                            "读不到 " + e.label + " 的数据目录\n"
+                                                    + "已试：" + e.path + "\n"
+                                                    + "（这台设备的应用数据可能被隔离了）",
+                                            android.widget.Toast.LENGTH_LONG).show();
+                                    return;
+                                }
+                                if (!target.equals(e.path)) {
+                                    android.widget.Toast.makeText(c,
+                                            "该应用没开放数据目录，已跳到 " + target,
+                                            android.widget.Toast.LENGTH_LONG).show();
+                                }
+                                panel.navigateTo(target);
+                            }
+                        });
+                    }
+                }, "appdata-jump").start();
             }
         });
 
@@ -558,7 +590,9 @@ public final class AppDataPicker {
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         texts.addView(name);
-        TextView pkg = UiConfig.text(c, e.pkg, 10.5f, 0xFFAAAAAA);
+        TextView pkg = UiConfig.text(c,
+                e.noData ? e.pkg + "  · 无数据目录（可看 APK / lib）" : e.pkg,
+                10.5f, 0xFFAAAAAA);
         pkg.setSingleLine(true);
         pkg.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         texts.addView(pkg);
@@ -570,6 +604,34 @@ public final class AppDataPicker {
         TextView arrow = UiConfig.text(c, "›", 15f, 0xFFAAAAAA);
         row.addView(arrow);
         return row;
+    }
+
+    /** 依次试：数据目录 → /data/data/<pkg> → APK 目录 → 运行库目录。 */
+    private static String pickJumpTarget(Item e) {
+        if (dirReadable(e.path)) {
+            return e.path;
+        }
+        String alt = "/data/data/" + e.pkg;
+        if (dirReadable(alt)) {
+            return alt;
+        }
+        if (dirReadable(e.apkDir)) {
+            return e.apkDir;
+        }
+        if (dirReadable(e.libDir)) {
+            return e.libDir;
+        }
+        return null;
+    }
+
+    private static boolean dirReadable(String p) {
+        if (p == null || p.length() == 0) {
+            return false;
+        }
+        String r = Shell.execSync(
+                "ls " + Shell.quote(p) + " >/dev/null 2>&1 && echo __OK__ || echo __NO__",
+                8000);
+        return r != null && r.contains("__OK__");
     }
 
     private static int dp(Context c, float v) {
