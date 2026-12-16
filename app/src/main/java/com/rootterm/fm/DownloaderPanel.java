@@ -238,7 +238,8 @@ public class DownloaderPanel extends LinearLayout {
         mLastBytes = 0;
         mLastTime = System.currentTimeMillis();
         mStartTime = mLastTime;
-        setStatus("连接中…  " + mThreads + " 线程");
+        final boolean resuming = new File(out.getAbsolutePath() + ".tfdl").exists();
+        setStatus(resuming ? "接着上次没下完的部分继续…" : ("连接中…  " + mThreads + " 线程"));
         mPath.setText("保存到 " + out.getAbsolutePath());
 
         new Thread(new Runnable() {
@@ -358,6 +359,10 @@ public class DownloaderPanel extends LinearLayout {
             }
             File f = new File(dir, name);
             if (!f.exists()) {
+                return f;
+            }
+            // 上次没下完（有 .tfdl 进度记录）→ 就用这个文件接着下
+            if (new File(f.getAbsolutePath() + ".tfdl").exists()) {
                 return f;
             }
             String base = name;

@@ -2401,6 +2401,34 @@ public class MainActivity extends Activity {
                         openNotificationSettings();
                     }
                 });
+        status.switchRow("电量 / 温度上岛", "岛上限时显示电量% · 电池温度（常驻通知开着才行）",
+                AutoTasks.batteryIsland(this), new MiuixPreference.OnSwitch() {
+                    @Override
+                    public void onChanged(boolean checked) {
+                        AutoTasks.setBatteryIsland(MainActivity.this, checked);
+                        if (checked) {
+                            if (!NotifyService.enabled(MainActivity.this)) {
+                                NotifyService.setEnabled(MainActivity.this, true);
+                            }
+                            NotifyService.startIfEnabled(MainActivity.this);
+                        } else {
+                            XiaomiIsland.hide(MainActivity.this, "battery");
+                        }
+                    }
+                });
+        status.switchRow("每天 3:00 清理缓存空目录", "只删名字像 cache / tmp / log 的空目录",
+                AutoTasks.dailyClean(this), new MiuixPreference.OnSwitch() {
+                    @Override
+                    public void onChanged(boolean checked) {
+                        AutoTasks.setDailyClean(MainActivity.this, checked);
+                        if (checked) {
+                            if (!NotifyService.enabled(MainActivity.this)) {
+                                NotifyService.setEnabled(MainActivity.this, true);
+                            }
+                            NotifyService.startIfEnabled(MainActivity.this);
+                        }
+                    }
+                });
         page.addView(status.build());
 
 

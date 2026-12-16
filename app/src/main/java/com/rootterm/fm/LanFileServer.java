@@ -46,6 +46,50 @@ public final class LanFileServer {
         this.rootPath = normalizeRoot(rootDir);
     }
 
+    // ------------------------------------------------------------ 快捷设置磁贴用的全局实例
+
+    private static LanFileServer sShared;
+
+    public static synchronized boolean isSharedRunning() {
+        return sShared != null && sShared.isRunning();
+    }
+
+    public static synchronized String sharedUrl() {
+        if (sShared == null) {
+            return null;
+        }
+        String ip = wifiIp();
+        return ip == null ? null : ("http://" + ip + ":" + sShared.getPort());
+    }
+
+    /** 磁贴一键开启：共享 /sdcard，端口 8080 起找空位。 */
+    public static synchronized boolean startShared() {
+        if (isSharedRunning()) {
+            return true;
+        }
+        if (wifiIp() == null) {
+            return false;
+        }
+        for (int p = DEFAULT_PORT; p < DEFAULT_PORT + 10; p++) {
+            LanFileServer s = start(p, "/sdcard");
+            if (s != null) {
+                sShared = s;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static synchronized void stopShared() {
+        if (sShared != null) {
+            try {
+                sShared.stop();
+            } catch (Throwable ignored) {
+            }
+            sShared = null;
+        }
+    }
+
     // ------------------------------------------------------------ 静态工具
 
     /**

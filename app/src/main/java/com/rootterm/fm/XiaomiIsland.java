@@ -26,6 +26,8 @@ public final class XiaomiIsland {
 
     /** 当前岛上显示的内容属于谁（多个来源共用一条岛，只有 owner 能关）。 */
     private static String sOwner = null;
+    /** 最近一次 show 的时间（给「电量上岛」让路：别人正在用岛就别抢）。 */
+    private static long sLastShowAt = 0L;
 
     private XiaomiIsland() {
     }
@@ -54,6 +56,7 @@ public final class XiaomiIsland {
             progress = 100;
         }
         sOwner = owner;
+        sLastShowAt = System.currentTimeMillis();
         try {
             NotificationManager nm = (NotificationManager)
                     ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -221,6 +224,12 @@ public final class XiaomiIsland {
             extra.putBundle(KEY_PICS, pics);
         }
         return extra;
+    }
+
+    /** 短时间里别的来源正在用岛吗？（电量这种常驻内容就让一让） */
+    public static boolean isBusy() {
+        return sOwner != null && !"battery".equals(sOwner)
+                && System.currentTimeMillis() - sLastShowAt < 15000L;
     }
 
     /** 关掉超级岛（无 owner 归属）。 */

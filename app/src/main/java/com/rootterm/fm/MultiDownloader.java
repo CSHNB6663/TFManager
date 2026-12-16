@@ -121,17 +121,18 @@ public final class MultiDownloader {
      */
     public static boolean download(String url, File out, int threads, Progress p,
                                    String cookie, String referer) throws Exception {
-        return downloadInternal(url, out, threads, p, cookie, referer, true);
+        return downloadInternal(url, out, threads, p, cookie, referer, true, false);
     }
 
-    /** 通用下载：不校验魔数（任意文件类型都行，给「多线程下载器」用）。 */
+    /** 通用下载：不校验魔数（任意文件类型都行），支持断点续传（给「多线程下载器」用）。 */
     public static boolean downloadAny(String url, File out, int threads, Progress p)
             throws Exception {
-        return downloadInternal(url, out, threads, p, null, null, false);
+        return downloadInternal(url, out, threads, p, null, null, false, true);
     }
 
     private static boolean downloadInternal(String url, File out, int threads, Progress p,
-                                            String cookie, String referer, boolean verify)
+                                            String cookie, String referer, boolean verify,
+                                            boolean resume)
             throws Exception {
         sCancel = false;
         sCookie = (cookie == null || cookie.isEmpty()) ? null : cookie;
@@ -180,13 +181,28 @@ public final class MultiDownloader {
             return okSingle;
         }
 
-        // 3) 分段并发
+        // 3) 分段并发（resume=true 时读 <out>.tfdl 里的各片进度接着下）
         final long fTotal = total;
         long seg = total / n;
         final AtomicLong done = new AtomicLong(0);
         final long[] segDone = new long[n];
+        final long[] segBase = new long[n];
+        if (resume) {
+            long[] prev = loadProgress(out, url, total, n);
+            if (prev != null) {
+                for (int i = 0; i < n; i++) {
+                    segBase[i] = prev[i];
+                    done.addAndGet(prev[i]);
+                }
+                AppLog.log("DL", "断点续传 " + done.get() + "/" + total);
+                if (p != null) {
+                    p.onProgress(done.get(), fTotal);
+                }
+            }
+        }
         Thread[] ts = new Thread[n];
         final Throwable[] err = new Throwable[n];
+        final long[] lastSave = new long[]{0};
 
         // 预分配文件，避免多线程写入时互相阻塞
         RandomAccessFile raf = new RandomAccessFile(out, "rw");
@@ -201,8 +217,11 @@ public final class MultiDownloader {
 
         for (int i = 0; i < n; i++) {
             final int idx = i;
-            final long start = i * seg;
-            final long end = (i == n - 1) ? (total - 1) : (start + seg - 1);
+            final long start = i * seg + segBase[i];
+            final long end = (i == n - 1) ? (total - 1) : (i * seg + seg - 1);
+            if (start > end) {
+                continue;   // 这一片上次已经下完
+            }
             ts[i] = new Thread(new Runnable() {
                 @Override
                 public void run() {
@@ -216,6 +235,15 @@ public final class MultiDownloader {
                                 if (p != null) {
                                     p.onProgress(all, fTotal);
                                 }
+                                long now = System.currentTimeMillis();
+                                if (resume && now - lastSave[0] > 900) {
+                                    lastSave[0] = now;
+                                    long[] cur = new long[n];
+                                    for (int k = 0; k < n; k++) {
+                                        cur[k] = segBase[k] + segDone[k];
+                                    }
+                                    saveProgress(out, url, fTotal, n, cur);
+                                }
                             }
                         });
                     } catch (Throwable t) {
@@ -227,6 +255,9 @@ public final class MultiDownloader {
         }
 
         for (Thread t : ts) {
+            if (t == null) {
+                continue;
+            }
             try {
                 t.join();
             } catch (InterruptedException ignored) {
@@ -248,6 +279,7 @@ public final class MultiDownloader {
         if (verify) {
             verifyDownloaded(out);
         }
+        deleteProgress(out);
         AppLog.log("DL", "多线程完成 " + n + " 线程 · " + total + " 字节");
         return true;
     }
@@ -489,6 +521,85 @@ public final class MultiDownloader {
             return "https://" + u.substring(7);
         }
         return u;
+    }
+
+    // ---------------------------------------------------------------- 断点续传记录
+
+    /** 续传记录文件：<目标文件>.tfdl（纯文本：TFDL1 / url / total / n / n 行已下字节数）。 */
+    private static File progressFile(File out) {
+        return new File(out.getAbsolutePath() + ".tfdl");
+    }
+
+    private static long[] loadProgress(File out, String url, long total, int n) {
+        try {
+            File f = progressFile(out);
+            if (!f.exists() || f.length() == 0) {
+                return null;
+            }
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+            try {
+                String tag = br.readLine();
+                String u = br.readLine();
+                String ts = br.readLine();
+                String ns = br.readLine();
+                if (tag == null || !tag.trim().equals("TFDL1") || u == null || !u.equals(url)
+                        || ts == null || ns == null) {
+                    return null;
+                }
+                long t = Long.parseLong(ts.trim());
+                int nn = Integer.parseInt(ns.trim());
+                if (t != total || nn != n) {
+                    return null;
+                }
+                long[] d = new long[n];
+                long seg = total / n;
+                for (int i = 0; i < n; i++) {
+                    String line = br.readLine();
+                    d[i] = line == null ? 0 : Long.parseLong(line.trim());
+                    long len = (i == n - 1) ? (total - i * seg) : seg;
+                    if (d[i] < 0 || d[i] > len) {
+                        return null;
+                    }
+                }
+                return d;
+            } finally {
+                try {
+                    br.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void saveProgress(File out, String url, long total, int n, long[] done) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("TFDL1\n").append(url).append('\n').append(total).append('\n')
+                    .append(n).append('\n');
+            for (int i = 0; i < n; i++) {
+                sb.append(done[i]).append('\n');
+            }
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(progressFile(out));
+            try {
+                fo.write(sb.toString().getBytes("UTF-8"));
+            } finally {
+                try {
+                    fo.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void deleteProgress(File out) {
+        try {
+            progressFile(out).delete();
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 从 Content-Range: bytes 0-0/12345 里取总大小。 */

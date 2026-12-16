@@ -8,7 +8,9 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 /**
  * 状态栏常驻通知：开机自启，点击通知直接打开 App。
@@ -19,6 +21,19 @@ public class NotifyService extends Service {
     public static final int NOTIFY_ID = 1001;
 
     private static final String PREF = "notify";
+
+    /** 每 20 秒跑一次 AutoTasks（电量上岛 / 定时清理）。 */
+    private final Handler mTickHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                AutoTasks.tick(NotifyService.this);
+            } catch (Throwable ignored) {
+            }
+            mTickHandler.postDelayed(this, 20000);
+        }
+    };
 
     public static boolean enabled(Context c) {
         return c.getSharedPreferences(PREF, Context.MODE_PRIVATE)
@@ -81,7 +96,18 @@ public class NotifyService extends Service {
             } catch (Throwable ignored) {
             }
         }
+        mTickHandler.removeCallbacks(mTick);
+        mTickHandler.postDelayed(mTick, 3000);
         return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            mTickHandler.removeCallbacks(mTick);
+        } catch (Throwable ignored) {
+        }
+        super.onDestroy();
     }
 
     private Notification buildNotification() {

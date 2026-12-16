@@ -94,6 +94,17 @@
                 android:value="常驻快捷入口通知：点击打开文件管理终端" />
         </service>
 
+        <service
+            android:name=".TfTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_file_link"
+            android:label="局域网文件"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name=".ApkProvider"
             android:authorities="com.rootterm.fm.apk"
