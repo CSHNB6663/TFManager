@@ -1,0 +1,218 @@
+package com.rootterm.fm;
+
+import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.io.File;
+
+/**
+ * 开机动画面板：把 /sdcard/Download 里的 bootanimation.zip 装成 Magisk / KernelSU 模块，
+ * 顺便显示当前屏幕分辨率，方便挑对应分辨率的动画包。
+ */
+public class BootAnimPanel extends LinearLayout {
+
+    private static final int COLOR_TEXT = 0xFF16181C;
+    private static final int COLOR_DIM = 0xFF8A9099;
+    private static final int COLOR_ACCENT = 0xFF3482FF;
+    private static final int COLOR_CHIP_OFF = 0xFFF1F3F5;
+    private static final int COLOR_CHIP_OFF_TEXT = 0xFF42474E;
+
+    private static final String MOD_DIR = "/data/adb/modules/tf_bootanim";
+
+    private final TextView mInfo;
+    private final TextView mStatus;
+
+    public BootAnimPanel(Context ctx) {
+        super(ctx);
+        setOrientation(VERTICAL);
+        setBackgroundColor(0xFFFFFFFF);
+        setPadding(dp(14), dp(10), dp(14), dp(10));
+
+        mInfo = new TextView(ctx);
+        mInfo.setTextSize(13f);
+        mInfo.setTextColor(COLOR_TEXT);
+        mInfo.setPadding(dp(2), dp(4), dp(2), dp(8));
+        addView(mInfo, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        TextView hint = new TextView(ctx);
+        hint.setText("把 bootanimation.zip 放到 /sdcard/Download，再点「应用开机动画」。\n"
+                + "会写到 /data/adb/modules/tf_bootanim（Magisk / KernelSU 通用）"
+                + "，system/media 和 product/media 都放一份，重启生效。");
+        hint.setTextSize(12.5f);
+        hint.setTextColor(COLOR_DIM);
+        hint.setPadding(dp(2), 0, dp(2), dp(10));
+        addView(hint, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        LinearLayout btns = new LinearLayout(ctx);
+        btns.setOrientation(HORIZONTAL);
+        btns.setGravity(Gravity.CENTER_VERTICAL);
+        TextView b1 = makePill("应用开机动画", COLOR_ACCENT, 0xFFFFFFFF);
+        btns.addView(b1);
+        TextView b2 = makePill("恢复原版", COLOR_CHIP_OFF, COLOR_CHIP_OFF_TEXT);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        lp2.leftMargin = dp(8);
+        btns.addView(b2, lp2);
+        addView(btns, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        mStatus = new TextView(ctx);
+        mStatus.setTextSize(12.5f);
+        mStatus.setTextColor(COLOR_DIM);
+        mStatus.setPadding(dp(2), dp(12), dp(2), dp(2));
+        addView(mStatus, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        b1.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doApply();
+            }
+        });
+        b2.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doRestore();
+            }
+        });
+
+        refreshInfo();
+    }
+
+    private void refreshInfo() {
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
+        int sw = Math.min(w, h);
+        int sh = Math.max(w, h);
+        File z = pickZip();
+        String existed = new File(MOD_DIR + "/module.prop").exists() ? "已装" : "未装";
+        mInfo.setText("当前屏幕 " + sw + " × " + sh + "（建议用 bootanimation-" + sw + "x" + sh
+                + ".zip）\n模块状态：" + existed
+                + (z == null ? " · 没找到 zip" : " · 找到 " + z.getName()));
+    }
+
+    private File pickZip() {
+        File dir = new File("/sdcard/Download");
+        File a = new File(dir, "bootanimation.zip");
+        if (a.exists() && a.length() > 1024) {
+            return a;
+        }
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
+        int sw = Math.min(w, h);
+        int sh = Math.max(w, h);
+        File b = new File(dir, "bootanimation-" + sw + "x" + sh + ".zip");
+        if (b.exists() && b.length() > 1024) {
+            return b;
+        }
+        File[] fs = dir.listFiles();
+        if (fs != null) {
+            for (int i = 0; i < fs.length; i++) {
+                String n = fs[i].getName();
+                if (n.startsWith("bootanimation") && n.endsWith(".zip") && fs[i].length() > 1024) {
+                    return fs[i];
+                }
+            }
+        }
+        return null;
+    }
+
+    private void doApply() {
+        final File z = pickZip();
+        if (z == null) {
+            mStatus.setText("没找到 zip：把 bootanimation.zip 放到 /sdcard/Download 再试");
+            return;
+        }
+        mStatus.setText("正在应用 " + z.getName() + " …");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                // 除了镜像目录（Magisk 的 magic mount 用），再写个 post-fs-data.sh
+                // 用 mount --bind 把 zip 直接盖到 /product/media 和 /system/media
+                // —— KernelSU / SukiSU 只 overlay /system，/product 得自己 bind
+                String sh = "#!/system/bin/sh\n"
+                        + "MODDIR=${0%/*}\n"
+                        + "Z=$MODDIR/bootanimation.zip\n"
+                        + "[ -f \"$Z\" ] || exit 0\n"
+                        + "for p in /product/media/bootanimation.zip /system/media/bootanimation.zip; do\n"
+                        + "  if [ -f \"$p\" ]; then mount --bind \"$Z\" \"$p\" 2>/dev/null; fi\n"
+                        + "done\n";
+                String b64 = android.util.Base64.encodeToString(sh.getBytes(),
+                        android.util.Base64.NO_WRAP);
+                String cmd = "M=" + MOD_DIR + "; "
+                        + "mkdir -p $M/system/media $M/product/media; "
+                        + "cp -f " + Shell.quote(z.getAbsolutePath()) + " $M/bootanimation.zip; "
+                        + "cp -f " + Shell.quote(z.getAbsolutePath()) + " $M/system/media/bootanimation.zip; "
+                        + "cp -f " + Shell.quote(z.getAbsolutePath()) + " $M/product/media/bootanimation.zip; "
+                        + "printf 'id=tf_bootanim\\nname=TF 自检动画\\nversion=v1\\nversionCode=1\\n"
+                        + "author=云中语\\ndescription=开机第二屏：自检日志动画\\n' > $M/module.prop; "
+                        + "echo " + b64 + " | base64 -d > $M/post-fs-data.sh; "
+                        + "chmod 755 $M $M/post-fs-data.sh; "
+                        + "chmod 644 $M/module.prop $M/bootanimation.zip $M/system/media/bootanimation.zip "
+                        + "$M/product/media/bootanimation.zip; "
+                        + "ls -l $M/module.prop $M/post-fs-data.sh 2>&1";
+                final String out = Shell.execSync(cmd, 30000);
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean ok = new File(MOD_DIR + "/module.prop").exists();
+                        mStatus.setText(ok
+                                ? "已写入 " + MOD_DIR + "\n重启后生效。\n" + nullSafe(out)
+                                : "失败了：\n" + nullSafe(out));
+                        refreshInfo();
+                    }
+                });
+            }
+        }, "bootanim-apply").start();
+    }
+
+    private void doRestore() {
+        mStatus.setText("正在恢复…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String out = Shell.execSync("rm -rf " + MOD_DIR + "; ls " + MOD_DIR + " 2>&1",
+                        15000);
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        mStatus.setText("已删除模块，重启后恢复原版动画\n" + nullSafe(out));
+                        refreshInfo();
+                    }
+                });
+            }
+        }, "bootanim-restore").start();
+    }
+
+    private static String nullSafe(String s) {
+        return s == null ? "" : s.trim();
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable round(int color, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private TextView makePill(String text, int bgColor, int textColor) {
+        TextView tv = new TextView(getContext());
+        tv.setText(text);
+        tv.setTextSize(13f);
+        tv.setTextColor(textColor);
+        tv.setBackground(round(bgColor, 14));
+        tv.setPadding(dp(12), dp(7), dp(12), dp(7));
+        tv.setClickable(true);
+        return tv;
+    }
+}

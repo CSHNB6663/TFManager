@@ -1282,6 +1282,14 @@ public class MainActivity extends Activity {
                     }
                 }));
         toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_image", "开机动画",
+                "自检日志动画 · 一键装 Magisk 模块", new Runnable() {
+                    @Override
+                    public void run() {
+                        openPanel(new BootAnimPanel(MainActivity.this), "开机动画");
+                    }
+                }));
+        toolsBox.addView(lightLine());
         toolsBox.addView(makeActionRow("ic_file_config", "温控 / 快充",
                 "解除温控 · 伪装电池温度 · 一键恢复", new Runnable() {
                     @Override
@@ -2563,6 +2571,13 @@ public class MainActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         showDownloaderPanel();
+                    }
+                });
+        tools.iconClickRow(resId("ic_file_image"), C_ACCENT,
+                "开机动画", "自检日志动画 · 装 Magisk 模块", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        openPanel(new BootAnimPanel(MainActivity.this), "开机动画");
                     }
                 });
         tools.iconClickRow(resId("ic_file_config"), C_ACCENT,
