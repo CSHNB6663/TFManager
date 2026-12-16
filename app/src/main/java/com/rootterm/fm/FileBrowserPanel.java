@@ -1054,8 +1054,11 @@ public class FileBrowserPanel extends LinearLayout {
         row.addView(texts, tlp);
 
         h.name = UiConfig.text(ctx, "", 15f, F_TEXT);
-        h.name.setSingleLine(true);
+        // 名字最多占两行，太长的再缩一号字 —— 别一上来就 … 截断
+        h.name.setSingleLine(false);
+        h.name.setMaxLines(2);
         h.name.setEllipsize(TextUtils.TruncateAt.END);
+        h.name.setLineSpacing(0f, 1.05f);
         texts.addView(h.name, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         h.meta = UiConfig.text(ctx, "", 11f, F_DIM);
@@ -1175,7 +1178,9 @@ public class FileBrowserPanel extends LinearLayout {
             }
             Entry e = p.visible.get(position);
             h.icon.setType(p.iconTypeFor(e));
-            h.name.setText(e.displayName());
+            final String dn = e.displayName();
+            h.name.setText(dn);
+            h.name.setTextSize(dn != null && dn.length() > 24 ? 12.5f : 15f);
             h.meta.setText(p.metaText(e));
 
             // 行入场：淡入 + 轻微上浮，按位置错峰（只在新内容出现时播）
