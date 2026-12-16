@@ -366,16 +366,23 @@ public class DownloaderPanel extends LinearLayout {
         mLastBytes = 0;
         mLastTime = System.currentTimeMillis();
         mStartTime = mLastTime;
-        // FUSE 可见性坑：app 进程用 Java File 判断 /sdcard 的 .tfdl 会漏（shell root 能看到）
-        // → 续传判断与幽灵条目清理都走 shell
-        final String outPath = out.getAbsolutePath();
-        final String shellRes = Shell.execSync(
-                "test -f " + Shell.quote(outPath + ".tfdl") + " && echo Y || echo N", 6000);
-        final boolean resuming = shellRes != null && shellRes.contains("Y");
+        // 关键：实际下载写到 app 私有目录（无 FUSE），下完再 cp 到 /sdcard/Download。
+        // /sdcard 上 root 删过的同名文件会变「幽灵条目」，app 侧 RandomAccessFile 打开就 EEXIST，
+        // 且 .tfdl 记录 app 也读不到 → 续传永远失败。私有目录彻底避开这两个问题。
+        final File dir = new File(getContext().getCacheDir(), "dl");
+        try {
+            dir.mkdirs();
+        } catch (Throwable ignored) {
+        }
+        final File work = new File(dir, out.getName());
+        final String outPath = work.getAbsolutePath();
+        final boolean resuming = new File(outPath + ".tfdl").exists();
         if (!resuming) {
-            // 幽灵条目：root 删过同名文件后 app 仍看到它 → 用 shell rm 清掉（app 自己的 delete 无效）
-            Shell.execSync("rm -f " + Shell.quote(outPath) + " " + Shell.quote(outPath + ".tfdl"),
-                    8000);
+            try {
+                work.delete();
+                new File(outPath + ".tfdl").delete();
+            } catch (Throwable ignored) {
+            }
         }
         setStatus(resuming ? "接着上次没下完的部分继续…" : ("连接中…  " + mThreads + " 线程"));
         mPath.setText("保存到 " + out.getAbsolutePath());
@@ -386,7 +393,7 @@ public class DownloaderPanel extends LinearLayout {
                 try {
                     boolean ok;
                     try {
-                        ok = MultiDownloader.downloadAny(url, out, mThreads,
+                        ok = MultiDownloader.downloadAny(url, work, mThreads,
                                 new MultiDownloader.Progress() {
                                     @Override
                                     public void onProgress(long done, long total) {
@@ -403,10 +410,13 @@ public class DownloaderPanel extends LinearLayout {
                     } catch (Throwable e1) {
                         String m1 = String.valueOf(e1.getMessage());
                         if (m1.contains("EEXIST")) {
-                            // 幽灵条目：shell rm 后再用同名试一次（带进度回调）
-                            Shell.execSync("rm -f " + Shell.quote(outPath) + " "
-                                    + Shell.quote(outPath + ".tfdl"), 8000);
-                            ok = MultiDownloader.downloadAny(url, out, mThreads,
+                            // 私有目录里一般不会有幽灵条目，真遇到就删了重来
+                            try {
+                                work.delete();
+                                new File(outPath + ".tfdl").delete();
+                            } catch (Throwable ignored) {
+                            }
+                            ok = MultiDownloader.downloadAny(url, work, mThreads,
                                     new MultiDownloader.Progress() {
                                         @Override
                                         public void onProgress(long done, long total) {
@@ -424,9 +434,14 @@ public class DownloaderPanel extends LinearLayout {
                             throw e1;
                         }
                     }
-                    final long len = out.length();
+                    final long len = work.length();
                     final long cost = Math.max(1, System.currentTimeMillis() - mStartTime);
                     if (ok) {
+                        // 复制到 /sdcard/Download（用 shell，普通 Java copy 在 FUSE 上不稳）
+                        Shell.execSync("cp -f " + Shell.quote(work.getAbsolutePath())
+                                + " " + Shell.quote(out.getAbsolutePath())
+                                + " && chmod 644 " + Shell.quote(out.getAbsolutePath()), 60000);
+                        final String finalPath = out.getAbsolutePath();
                         mHandler.post(new Runnable() {
                             @Override
                             public void run() {
@@ -434,7 +449,7 @@ public class DownloaderPanel extends LinearLayout {
                                         + String.format(Locale.US, "%.1f", cost / 1000.0)
                                         + " 秒（" + fmtSize(len * 1000L / cost) + "/s）");
                                 mBar.setProgress(1000);
-                                finish(true, out.getAbsolutePath());
+                                finish(true, finalPath);
                             }
                         });
                     } else {
