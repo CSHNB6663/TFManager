@@ -118,7 +118,10 @@ public class BootAnimPanel extends LinearLayout {
         int sw = Math.min(w, h);
         int sh = Math.max(w, h);
         File z = pickZip();
-        String existed = new File(MOD_DIR + "/module.prop").exists() ? "已装" : "未装";
+        // 注意：app 进程没权限读 /data/adb/modules —— Java 的 File.exists() 永远是 false，
+        // 只能用 root shell 判断
+        String t = Shell.execSync("test -f " + MOD_DIR + "/module.prop && echo Y || echo N", 6000);
+        String existed = (t != null && t.contains("Y")) ? "已装" : "未装";
         mInfo.setText("当前屏幕 " + sw + " × " + sh + "（建议用 bootanimation-" + sw + "x" + sh
                 + ".zip）\n模块状态：" + existed
                 + (z == null ? " · 没找到 zip" : " · 找到 " + z.getName()));
@@ -188,7 +191,10 @@ public class BootAnimPanel extends LinearLayout {
                 post(new Runnable() {
                     @Override
                     public void run() {
-                        boolean ok = new File(MOD_DIR + "/module.prop").exists();
+                        String chk = Shell.execSync("test -f " + MOD_DIR + "/module.prop"
+                                + " && test -f " + MOD_DIR + "/system/media/bootanimation.zip"
+                                + " && echo Y || echo N", 6000);
+                        boolean ok = chk != null && chk.contains("Y");
                         mStatus.setText(ok
                                 ? "已写入 " + MOD_DIR + "\n重启后生效。\n" + nullSafe(out)
                                 : "失败了：\n" + nullSafe(out));
