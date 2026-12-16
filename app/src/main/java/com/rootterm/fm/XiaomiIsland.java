@@ -182,7 +182,12 @@ public final class XiaomiIsland {
         }
     }
 
-    /** 构造超级岛需要的 extras（也供媒体通知复用）。 */
+    /** 构造「实时活动」需要的 extras（也供媒体通知复用）。
+     *
+     * <p>{@code android.requestPromotedOngoing} 是 AOSP Live Updates 的标准键，
+     * 所有 ROM 都带；{@code miui.focus.param / miui.focus.pics} 只给小米澎湃OS 用
+     * （ColorOS 16/17 走标准那一套，不认识 miui 字段，就不给它们塞了）。</p>
+     */
     public static Bundle extrasFor(Context ctx, String title, String content) {
         return extrasFor(ctx, title, content, null);
     }
@@ -192,23 +197,25 @@ public final class XiaomiIsland {
                                    android.graphics.Bitmap pic) {
         Bundle extra = new Bundle();
         extra.putBoolean("android.requestPromotedOngoing", true);
-        extra.putString(KEY_PARAM, buildParam(ctx, title, content));
-        Bundle pics = new Bundle();
-        try {
-            Icon icon = null;
-            if (pic != null) {
-                try {
-                    icon = Icon.createWithBitmap(pic);
-                } catch (Throwable ignored) {
+        if ("xiaomi".equals(romName())) {
+            extra.putString(KEY_PARAM, buildParam(ctx, title, content));
+            Bundle pics = new Bundle();
+            try {
+                Icon icon = null;
+                if (pic != null) {
+                    try {
+                        icon = Icon.createWithBitmap(pic);
+                    } catch (Throwable ignored) {
+                    }
                 }
+                if (icon == null) {
+                    icon = Icon.createWithResource(ctx, R.drawable.ic_notify);
+                }
+                pics.putParcelable(PIC_KEY, icon);
+            } catch (Throwable ignored) {
             }
-            if (icon == null) {
-                icon = Icon.createWithResource(ctx, R.drawable.ic_notify);
-            }
-            pics.putParcelable(PIC_KEY, icon);
-        } catch (Throwable ignored) {
+            extra.putBundle(KEY_PICS, pics);
         }
-        extra.putBundle(KEY_PICS, pics);
         return extra;
     }
 
