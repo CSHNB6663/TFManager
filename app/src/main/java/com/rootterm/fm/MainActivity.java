@@ -2362,6 +2362,7 @@ public class MainActivity extends Activity {
                         NotifyService.setEnabled(MainActivity.this, checked);
                         if (checked) {
                             requestNotifyPermission();
+                            requestPromotedPermission();
                             NotifyService.startIfEnabled(MainActivity.this);
                         } else {
                             NotifyService.stop(MainActivity.this);
@@ -2369,11 +2370,16 @@ public class MainActivity extends Activity {
                     }
                 });
         status.clickRow("实时活动 / 流体云权限",
-                "去系统通知设置里打开「实时动态」/「流体云」", "",
+                canPostPromoted() ? "已授予 · 点按去系统通知设置"
+                        : "未授予 · 点按申请（超级岛 / 流体云 要它）", "",
                 new MiuixPreference.OnClick() {
                     @Override
                     public void onClick(View v) {
-                        openNotificationSettings();
+                        if (canPostPromoted()) {
+                            openNotificationSettings();
+                        } else {
+                            requestPromotedPermission();
+                        }
                     }
                 });
         page.addView(status.build());
@@ -4012,6 +4018,58 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 「实时活动 / 流体云」权限是否已授予（Android 16+，反射调用）。 */
+    private boolean canPostPromoted() {
+        try {
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            java.lang.reflect.Method m = android.app.NotificationManager.class
+                    .getMethod("canPostPromotedNotifications");
+            return Boolean.TRUE.equals(m.invoke(nm));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * 申请 POST_PROMOTED_NOTIFICATIONS（超级岛 / 流体云 的开关）。
+     * 系统要是弹权限框就点允许；不弹的话回调里会自动跳通知设置页。
+     */
+    private void requestPromotedPermission() {
+        if (Build.VERSION.SDK_INT < 36) {
+            toast("这个系统不支持实时活动（需 Android 16+）");
+            return;
+        }
+        if (canPostPromoted()) {
+            toast("已授予「实时活动 / 流体云」权限");
+            return;
+        }
+        try {
+            requestPermissions(
+                    new String[]{"android.permission.POST_PROMOTED_NOTIFICATIONS"}, 1002);
+        } catch (Throwable t) {
+            openNotificationSettings();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        try {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        } catch (Throwable ignored) {
+        }
+        if (requestCode == 1002) {
+            if (canPostPromoted()) {
+                toast("已授予「实时活动 / 流体云」权限，去触发一次看看");
+            } else {
+                // 系统没弹框 / 被拒 → 去通知设置页手动开
+                toast("请打开「实时动态 / 流体云」开关");
+                openNotificationSettings();
+            }
         }
     }
 
