@@ -654,11 +654,12 @@ public class MainActivity extends Activity {
         if (mNavPill == null) {
             return;
         }
-        if (mMiuixNav != null) {
-            mMiuixNav.setOrbMode(true);
-        }
+        // 先量完整胶囊的几何，再切 orb（顺序反了量到的就是 orb 的小尺寸 → 展开后还是小的）
         if (!mNavSnapshotValid) {
             snapshotNavPill();
+        }
+        if (mMiuixNav != null) {
+            mMiuixNav.setOrbMode(true);
         }
         final FrameLayout.LayoutParams from = new FrameLayout.LayoutParams(mNavSnapshot);
         final int orb = dp(56);

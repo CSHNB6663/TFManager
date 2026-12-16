@@ -42,6 +42,7 @@ public class MiuixNavBar extends FrameLayout {
         ImageView icon;
         TextView label;
         TextView badge;
+        View.OnClickListener clickListener;
         String title;
         int iconRes;
     }
@@ -205,12 +206,13 @@ public class MiuixNavBar extends FrameLayout {
         it.badge = badge;
 
         final int index = mItems.size();
-        item.setOnClickListener(new View.OnClickListener() {
+        it.clickListener = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 select(index, true);
             }
-        });
+        };
+        item.setOnClickListener(it.clickListener);
 
         mItems.add(it);
         mRow.addView(item, new LinearLayout.LayoutParams(
@@ -290,6 +292,22 @@ public class MiuixNavBar extends FrameLayout {
             } else {
                 mPill.paddingDp(12, 8, 12, 8);
             }
+        }
+        for (int i = 0; i < mItems.size(); i++) {
+            Item it = mItems.get(i);
+            if (it.view == null) {
+                continue;
+            }
+            if (on) {
+                it.view.setOnClickListener(null);
+                it.view.setClickable(false);
+            } else {
+                it.view.setOnClickListener(it.clickListener);
+                it.view.setClickable(true);
+            }
+        }
+        if (mPill != null) {
+            mPill.setOnTouchListener(on ? null : mDragListener);
         }
         if (on) {
             mIndicator.setVisibility(View.GONE);
@@ -419,8 +437,10 @@ public class MiuixNavBar extends FrameLayout {
     }
 
     /** 拖动切页：按住左右滑，松手停在哪就切到哪。 */
+    private OnTouchListener mDragListener;
+
     public void installDrag() {
-        mPill.setOnTouchListener(new OnTouchListener() {
+        mDragListener = new OnTouchListener() {
             private float downX;
             private boolean dragging;
 
@@ -473,6 +493,7 @@ public class MiuixNavBar extends FrameLayout {
                         return false;
                 }
             }
-        });
+        };
+        mPill.setOnTouchListener(mDragListener);
     }
 }
