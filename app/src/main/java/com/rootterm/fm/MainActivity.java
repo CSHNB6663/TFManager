@@ -1265,6 +1265,14 @@ public class MainActivity extends Activity {
                     }
                 }));
         toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_apk", "提取应用",
+                "复制包名 / 保存图标 / 提取 APK", new Runnable() {
+                    @Override
+                    public void run() {
+                        openPanel(new AppExtractorPanel(MainActivity.this), "提取应用");
+                    }
+                }));
+        toolsBox.addView(lightLine());
         toolsBox.addView(makeActionRow("ic_nav_folder", "全盘文件搜索",
                 "按文件名搜索内部存储或全盘", new Runnable() {
                     @Override
@@ -2655,6 +2663,13 @@ public class MainActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         openPanel(new AppManagerPanel(MainActivity.this), "应用管理器");
+                    }
+                });
+        tools.iconClickRow(resId("ic_file_apk"), C_ACCENT,
+                "提取应用", "复制包名 / 保存图标 / 提取 APK", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        openPanel(new AppExtractorPanel(MainActivity.this), "提取应用");
                     }
                 });
         tools.iconClickRow(resId("ic_nav_folder"), C_ACCENT,
