@@ -157,6 +157,9 @@ public class StoragePanel extends LinearLayout {
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         clp.leftMargin = dp(6);
+        // 和上一行的「重新扫描」贴太紧了，加点上边距，别再叠在一起
+        clp.topMargin = dp(10);
+        clp.bottomMargin = dp(2);
         statusRow.addView(mClean, clp);
         mClean.setOnClickListener(new OnClickListener() {
             @Override

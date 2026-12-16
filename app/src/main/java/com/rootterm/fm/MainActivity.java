@@ -1282,6 +1282,14 @@ public class MainActivity extends Activity {
                     }
                 }));
         toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_config", "温控 / 快充",
+                "解除温控 · 伪装电池温度 · 一键恢复", new Runnable() {
+                    @Override
+                    public void run() {
+                        openPanel(new ThermalPanel(MainActivity.this), "温控 / 快充");
+                    }
+                }));
+        toolsBox.addView(lightLine());
         toolsBox.addView(makeActionRow("ic_file_archive", "回收站",
                 "恢复或彻底删除已删除文件", new Runnable() {
                     @Override
@@ -2555,6 +2563,13 @@ public class MainActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         showDownloaderPanel();
+                    }
+                });
+        tools.iconClickRow(resId("ic_file_config"), C_ACCENT,
+                "温控 / 快充", "解除温控 · 伪装电池温度", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        openPanel(new ThermalPanel(MainActivity.this), "温控 / 快充");
                     }
                 });
         tools.iconClickRow(resId("ic_nav_home"), C_ACCENT,
