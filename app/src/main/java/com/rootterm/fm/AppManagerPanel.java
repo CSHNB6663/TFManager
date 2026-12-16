@@ -278,6 +278,12 @@ public class AppManagerPanel extends LinearLayout {
             bar.addView(apkBtn);
         }
 
+        LinearLayout bar2 = null;
+        if (backupMode || freezeMode) {
+            bar2 = new LinearLayout(ctx);
+            bar2.setOrientation(LinearLayout.HORIZONTAL);
+            bar2.setGravity(Gravity.CENTER_VERTICAL);
+        }
         if (backupMode) {
             mBtnAll = makePill("全选", 0xFFF1F3F5, C_TEXT);
             mBtnAll.setOnClickListener(new OnClickListener() {
@@ -294,7 +300,7 @@ public class AppManagerPanel extends LinearLayout {
                     mAdapter.notifyDataSetChanged();
                 }
             });
-            bar.addView(mBtnAll);
+            bar2.addView(mBtnAll);
 
             mBtnBackup = makePill("备份选中", C_ACCENT, 0xFFFFFFFF);
             mBtnBackup.setOnClickListener(new OnClickListener() {
@@ -306,7 +312,7 @@ public class AppManagerPanel extends LinearLayout {
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             bp.leftMargin = dp(8);
-            bar.addView(mBtnBackup, bp);
+            bar2.addView(mBtnBackup, bp);
         }
         if (freezeMode) {
             mBtnAll = makePill("全选", 0xFFF1F3F5, C_TEXT);
@@ -324,7 +330,7 @@ public class AppManagerPanel extends LinearLayout {
                     mAdapter.notifyDataSetChanged();
                 }
             });
-            bar.addView(mBtnAll);
+            bar2.addView(mBtnAll);
 
             mBtnBackup = makePill("冻结所选", C_ACCENT, 0xFFFFFFFF);
             mBtnBackup.setOnClickListener(new OnClickListener() {
@@ -336,7 +342,7 @@ public class AppManagerPanel extends LinearLayout {
             LinearLayout.LayoutParams fbp = new LinearLayout.LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             fbp.leftMargin = dp(8);
-            bar.addView(mBtnBackup, fbp);
+            bar2.addView(mBtnBackup, fbp);
 
             mBtnFreeze = makePill("解冻所选", 0xFFEAF1FF, C_ACCENT);
             mBtnFreeze.setOnClickListener(new OnClickListener() {
@@ -348,9 +354,16 @@ public class AppManagerPanel extends LinearLayout {
             LinearLayout.LayoutParams ffp = new LinearLayout.LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             ffp.leftMargin = dp(6);
-            bar.addView(mBtnFreeze, ffp);
+            bar2.addView(mBtnFreeze, ffp);
         }
         addView(bar, blp);
+        if (bar2 != null) {
+            LinearLayout.LayoutParams b2lp = new LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            b2lp.topMargin = dp(6);
+            b2lp.bottomMargin = dp(4);
+            addView(bar2, b2lp);
+        }
 
         // ---- 列表 ----
         mList = new ListView(ctx);
