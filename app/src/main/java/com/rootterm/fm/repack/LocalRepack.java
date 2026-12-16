@@ -57,15 +57,19 @@ public final class LocalRepack {
                                 String oldLabel, String newLabel, File out) {
         Result r = new Result();
         try {
-            List<ZipEntry> entries = new ArrayList<>();
+            java.util.zip.ZipFile zf = new java.util.zip.ZipFile(srcApk);
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            List<String> names = new ArrayList<>();
             List<byte[]> datas = new ArrayList<>();
+            List<Integer> methods = new ArrayList<>();
             byte[] manifestPatched = null;
-            java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(
-                    new FileInputStream(srcApk));
-            java.util.zip.ZipEntry e;
-            while ((e = zin.getNextEntry()) != null) {
-                byte[] data = readAll(zin);
-                if (e.getName().equals("AndroidManifest.xml")) {
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry ze = en.nextElement();
+                InputStream in = zf.getInputStream(ze);
+                byte[] data = readAll(in);
+                in.close();
+                String nm = ze.getName();
+                if (nm.equals("AndroidManifest.xml")) {
                     AXML axml = new AXML(data);
                     String[][] patterns;
                     if (oldLabel != null && newLabel != null && oldLabel.length() > 0) {
@@ -74,34 +78,44 @@ public final class LocalRepack {
                         patterns = new String[][]{{oldPkg, newPkg}};
                     }
                     if (!axml.findAndPatch(patterns)) {
-                        zin.close();
+                        zf.close();
                         r.error = "manifest 没找到旧包名（可能已改过）";
                         return r;
                     }
                     manifestPatched = axml.getBytes();
-                    e = new ZipEntry(e.getName()); // 重建 entry，避免复用旧属性
                 }
-                entries.add(e);
+                names.add(nm);
                 datas.add(data);
+                methods.add(ze.getMethod());
             }
-            zin.close();
+            zf.close();
             if (manifestPatched == null) {
                 r.error = "源 APK 没有 AndroidManifest.xml";
                 return r;
             }
 
-            // 重新打包（对齐： uncompressed 资源 4 字节对齐简化处理——统一 DEFLATED 简单可靠）
+            // 重写 zip：manifest 用 patch 后的数据，其它条目原样
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             java.util.zip.ZipOutputStream zout = new java.util.zip.ZipOutputStream(bo);
-            for (int i = 0; i < entries.size(); i++) {
-                ZipEntry ne = entries.get(i);
-                ZipEntry w = new ZipEntry(ne.getName());
-                w.setMethod(ZipEntry.DEFLATED);
+            for (int i = 0; i < names.size(); i++) {
+                ZipEntry w = new ZipEntry(names.get(i));
+                int m = methods.get(i);
+                w.setMethod(m == ZipEntry.STORED ? ZipEntry.STORED : ZipEntry.DEFLATED);
+                if (m == ZipEntry.STORED) {
+                    w.setSize(datas.get(i).length);
+                    w.setCompressedSize(datas.get(i).length);
+                    java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+                    crc.update(datas.get(i), 0, datas.get(i).length);
+                    w.setCrc(crc.getValue());
+                }
                 zout.putNextEntry(w);
-                zout.write(datas.get(i), 0, datas.get(i).length);
+                byte[] d = (names.get(i).equals("AndroidManifest.xml"))
+                        ? manifestPatched : datas.get(i);
+                zout.write(d, 0, d.length);
                 zout.closeEntry();
             }
             zout.close();
+
 
             // v2 签名（密钥来自 assets 预生成 DER）
             X509Certificate cert = loadCert(ctx);
