@@ -62,7 +62,7 @@ import android.widget.Toast;
  *   <ul>
  *     <li>文件管理 DualFilePanel / 搜索 SearchPanel / 存储分析 StoragePanel</li>
  *     <li>应用管理 AppManagerPanel / 多线程下载 DownloaderPanel / 温控 ThermalPanel</li>
- *     <li>开机动画 BootAnimPanel / 回收站 TrashBin / 音乐 MusicPlayer+MusicLibraryPanel</li>
+ *     <li>回收站 TrashBin / 音乐 MusicPlayer+MusicLibraryPanel</li>
  *     <li>分区 PartitionPanel+fastboot.FastbootPanel / 终端 TerminalPanel</li>
  *   </ul>
  * </ul>
@@ -1305,14 +1305,7 @@ public class MainActivity extends Activity {
                         showDownloaderPanel();
                     }
                 }));
-        toolsBox.addView(lightLine());
-        toolsBox.addView(makeActionRow("ic_file_image", "开机动画",
-                "自检日志动画 · 一键装 Magisk 模块", new Runnable() {
-                    @Override
-                    public void run() {
-                        openPanel(new BootAnimPanel(MainActivity.this), "开机动画");
-                    }
-                }));
+
         toolsBox.addView(lightLine());
         toolsBox.addView(makeActionRow("ic_file_config", "温控 / 快充",
                 "解除温控 · 伪装电池温度 · 一键恢复", new Runnable() {
@@ -2698,13 +2691,6 @@ public class MainActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         showDownloaderPanel();
-                    }
-                });
-        tools.iconClickRow(resId("ic_file_image"), C_ACCENT,
-                "开机动画", "自检日志动画 · 装 Magisk 模块", "", new MiuixPreference.OnClick() {
-                    @Override
-                    public void onClick(View v) {
-                        openPanel(new BootAnimPanel(MainActivity.this), "开机动画");
                     }
                 });
         tools.iconClickRow(resId("ic_file_config"), C_ACCENT,

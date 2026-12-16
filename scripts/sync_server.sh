@@ -27,14 +27,3 @@ EOF
     ls -t "$ROOT/apk"/*.apk 2>/dev/null | tail -n +4 | xargs -r rm -f
   fi
 fi
-
-# bootanim-v1 素材（缺的才下）
-ba=$(curl -s --max-time 30 "$API/releases/tags/bootanim-v1")
-printf '%s' "$ba" | grep -o "https://github.com/$REPO/releases/download/bootanim-v1/[^\"]*\.zip" | sort -u | while read -r url; do
-  n=$(basename "$url")
-  if [ ! -f "$ROOT/bootanim/$n" ]; then
-    curl -sL --max-time 240 "$url" -o "$ROOT/bootanim/$n"
-    chmod 644 "$ROOT/bootanim/$n"
-    echo "$(date '+%F %T') bootanim -> $n"
-  fi
-done
