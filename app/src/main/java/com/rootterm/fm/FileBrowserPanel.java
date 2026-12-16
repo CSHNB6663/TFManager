@@ -63,10 +63,10 @@ public class FileBrowserPanel extends LinearLayout {
     // 主题色：构造时按深色模式刷新（见 syncThemeColors）
     private static int F_BG = 0xFFFFFFFF;        // 列表/卡片底
     private static int F_GLASS = 0xF2FFFFFF;     // 玻璃卡片底
-    private static final int F_PAGE = 0xFFF7F8FA;      // 页面底色（MIUIX 灰）
+    private static int F_PAGE = 0xFFF7F8FA;      // 页面底色（MIUIX 灰）
     private static int F_TEXT = 0xFF191919;      // 主文字
     private static int F_DIM = 0xFF8A8F98;       // 次要文字
-    private static final int F_LINE = 0xFFF0F1F3;      // 分隔线
+    private static int F_LINE = 0xFFF0F1F3;      // 分隔线
     private static int F_ICON = 0xFF191919;      // 顶栏图标
     private static int F_ROOT = 0xFF3482FF;          // 主色（Monet 动态）
     private static int F_ACCENT = 0xFF3482FF;        // 强调色（Monet 动态）
@@ -76,7 +76,7 @@ public class FileBrowserPanel extends LinearLayout {
     private static final int F_ICON_UNKNOWN = 0xFFC6CBD1;
     private static int F_WHITE = 0xFFFFFFFF;
     private static final int F_RED = 0xFFE8481F;
-    private static final int F_FIELD = 0xFFF2F3F5;     // 输入/胶囊底
+    private static int F_FIELD = 0xFFF2F3F5;     // 输入/胶囊底
     private static final int F_RADIUS_CARD = 16;
     private static final int F_RADIUS_ICON = 12;
 
@@ -325,6 +325,9 @@ public class FileBrowserPanel extends LinearLayout {
         F_DIM = dark ? 0xFF9AA0A6 : 0xFF8A8F98;
         F_ICON = dark ? 0xFFECEFF1 : 0xFF191919;
         F_WHITE = dark ? 0xFF1C1E22 : 0xFFFFFFFF;
+        F_PAGE = dark ? 0xFF16181B : 0xFFF7F8FA;
+        F_LINE = dark ? 0xFF33363B : 0xFFF0F1F3;
+        F_FIELD = dark ? 0xFF24272C : 0xFFF2F3F5;
     }
 
     public FileBrowserPanel(Context ctx) {

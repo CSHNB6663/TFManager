@@ -220,9 +220,10 @@ public class FastbootPanel extends LinearLayout {
         cmdEt.setHintTextColor(0xFF9AA0A6);
         android.graphics.drawable.GradientDrawable ig =
                 new android.graphics.drawable.GradientDrawable();
-        ig.setColor(0xFFF2F4F8);
+        boolean dark = ThemeColors.isDark(ctx);
+        ig.setColor(dark ? 0xFF16181B : 0xFFF2F4F8);
         ig.setCornerRadius(dp(10));
-        ig.setStroke(Math.max(1, dp(0.8f)), 0xFFE3E7EE);
+        ig.setStroke(Math.max(1, dp(0.8f)), dark ? 0xFF33363B : 0xFFE3E7EE);
         cmdEt.setBackground(ig);
         cmdEt.setPadding(dp(10), dp(8), dp(10), dp(8));
         cmdRow.addView(cmdEt, new LinearLayout.LayoutParams(0,
