@@ -60,28 +60,52 @@ public final class UpdateChecker {
         }, "update-check").start();
     }
 
+    /** 备用更新源：主源（自建服务器）全失败时按顺序试这里。 */
+    private static final String[] FALLBACK_FEEDS = {
+            "https://api.github.com/repos/CSHNB6663/TFManager/releases/latest"
+    };
+
     private static Result doCheck(String feedUrl) {
         if (feedUrl == null || feedUrl.trim().isEmpty()) {
             Result r = new Result();
             r.error = "未设置更新源";
             return r;
         }
-        // GitHub 在国内常被墙，依次尝试原始地址与各镜像
         Result last = null;
-        int idx = 0;
-        for (String cand : Mirrors.variants(feedUrl)) {
-            // 原始地址给足时间；镜像快速失败，避免国内被墙时长时间等待
-            int connectMs = idx == 0 ? 6000 : 3500;
-            int readMs = idx == 0 ? 9000 : 6000;
-            Result r = doCheckOnce(cand, feedUrl, connectMs, readMs);
-            idx++;
-            if (r.ok) {
-                if (!cand.equals(feedUrl)) {
-                    AppLog.log("UPDATE", "镜像命中: " + host(cand));
-                }
-                return r;
+        // 先主源，再备用源；每个源内部还会走自己的镜像
+        String[] feeds = new String[1 + FALLBACK_FEEDS.length];
+        feeds[0] = feedUrl;
+        for (int k = 0; k < FALLBACK_FEEDS.length; k++) {
+            feeds[k + 1] = FALLBACK_FEEDS[k];
+        }
+        for (int f = 0; f < feeds.length; f++) {
+            String feed = feeds[f];
+            if (feed == null || feed.trim().isEmpty()) {
+                continue;
             }
-            last = r;
+            // 主源和备用源重复时只跑一次
+            if (f > 0 && feed.equals(feedUrl)) {
+                continue;
+            }
+            // GitHub 在国内常被墙，依次尝试原始地址与各镜像
+            int idx = 0;
+            for (String cand : Mirrors.variants(feed)) {
+                // 原始地址给足时间；镜像快速失败，避免国内被墙时长时间等待
+                int connectMs = idx == 0 ? 6000 : 3500;
+                int readMs = idx == 0 ? 9000 : 6000;
+                Result r = doCheckOnce(cand, feed, connectMs, readMs);
+                idx++;
+                if (r.ok) {
+                    if (f > 0) {
+                        AppLog.log("UPDATE", "备用源命中: " + host(feed));
+                    }
+                    if (!cand.equals(feed)) {
+                        AppLog.log("UPDATE", "镜像命中: " + host(cand));
+                    }
+                    return r;
+                }
+                last = r;
+            }
         }
         return last == null ? new Result() : last;
     }
