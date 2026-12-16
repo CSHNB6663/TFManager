@@ -2927,19 +2927,27 @@ public class MainActivity extends Activity {
         final android.app.Dialog d = new android.app.Dialog(this);
         mPanelDialog = d;
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        // 外层留边，里面是一张 26dp 圆角的白卡（和 App 其它弹窗一个风格）
+        FrameLayout root = new FrameLayout(this);
+        root.setPadding(dp(10), dp(16), dp(10), dp(16));
+
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(0xFFF7F8FA);
+        col.setBackground(roundCard(0xFFFFFFFF, 26));
+        col.setClipToOutline(true);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(20), dp(14), dp(20), dp(14));
+        bar.setPadding(dp(20), dp(14), dp(16), dp(12));
         TextView tv = UiConfig.text(this, title, 17f, 0xFF111111);
         tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         bar.addView(tv, new LinearLayout.LayoutParams(0,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView close = UiConfig.text(this, "关闭", 15f, C_ACCENT);
+        TextView close = UiConfig.text(this, "关闭", 13f, C_ACCENT);
+        close.setBackground(roundPill(0xFFEAF1FF, 14));
+        close.setPadding(dp(14), dp(6), dp(14), dp(6));
         close.setClickable(true);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -2950,16 +2958,25 @@ public class MainActivity extends Activity {
         bar.addView(close);
         col.addView(bar);
 
+        View line = new View(this);
+        line.setBackgroundColor(0x11000000);
+        col.addView(line, new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+
         col.addView(panel, new LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        d.setContentView(col);
+
+        root.addView(col, new FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        d.setContentView(root);
         Window w = d.getWindow();
         if (w != null) {
             int wpx = (int) (getResources().getDisplayMetrics().widthPixels * 0.96f);
             int hpx = (int) (getResources().getDisplayMetrics().heightPixels * 0.88f);
             w.setLayout(wpx, hpx);
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
-                    android.graphics.Color.WHITE));
+                    android.graphics.Color.TRANSPARENT));
         }
         d.show();
     }
