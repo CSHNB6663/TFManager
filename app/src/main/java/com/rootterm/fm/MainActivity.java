@@ -1274,6 +1274,14 @@ public class MainActivity extends Activity {
                     }
                 }));
         toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_download", "多线程下载器",
+                "粘贴直链，分片并发下载到下载目录", new Runnable() {
+                    @Override
+                    public void run() {
+                        showDownloaderPanel();
+                    }
+                }));
+        toolsBox.addView(lightLine());
         toolsBox.addView(makeActionRow("ic_file_archive", "回收站",
                 "恢复或彻底删除已删除文件", new Runnable() {
                     @Override
@@ -2481,6 +2489,13 @@ public class MainActivity extends Activity {
                         showStoragePanel();
                     }
                 });
+        tools.iconClickRow(resId("ic_file_download"), C_ACCENT,
+                "多线程下载器", "粘贴直链，分片并发下载", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showDownloaderPanel();
+                    }
+                });
         tools.iconClickRow(resId("ic_nav_home"), C_ACCENT,
                 "回收站", "恢复或彻底删除已删除文件", "", new MiuixPreference.OnClick() {
                     @Override
@@ -3047,6 +3062,19 @@ public class MainActivity extends Activity {
                 toast("打不开系统通知设置，请手动去 设置 → 通知 → TF管理终端");
             }
         }
+    }
+
+    /** 多线程下载器面板。 */
+    private void showDownloaderPanel() {
+        DownloaderPanel dp = new DownloaderPanel(this, new DownloaderPanel.Listener() {
+            @Override
+            public void onFinished(String path, boolean ok) {
+                if (ok && path != null) {
+                    toast("已保存：" + path);
+                }
+            }
+        });
+        openPanel(dp, "多线程下载器");
     }
 
     private void showStoragePanel() {

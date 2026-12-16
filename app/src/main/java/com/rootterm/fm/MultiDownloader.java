@@ -28,6 +28,14 @@ public final class MultiDownloader {
         void onProgress(long done, long total);
     }
 
+    /** 取消标志：置位后正在跑的下载会在下一个检查点抛异常中断。 */
+    private static volatile boolean sCancel;
+
+    /** 取消当前下载。 */
+    public static void cancel() {
+        sCancel = true;
+    }
+
     /** 当前下载使用的登录态（单次下载内有效）。 */
     private static volatile String sCookie;
     private static volatile String sReferer;
@@ -113,9 +121,22 @@ public final class MultiDownloader {
      */
     public static boolean download(String url, File out, int threads, Progress p,
                                    String cookie, String referer) throws Exception {
+        return downloadInternal(url, out, threads, p, cookie, referer, true);
+    }
+
+    /** 通用下载：不校验魔数（任意文件类型都行，给「多线程下载器」用）。 */
+    public static boolean downloadAny(String url, File out, int threads, Progress p)
+            throws Exception {
+        return downloadInternal(url, out, threads, p, null, null, false);
+    }
+
+    private static boolean downloadInternal(String url, File out, int threads, Progress p,
+                                            String cookie, String referer, boolean verify)
+            throws Exception {
+        sCancel = false;
         sCookie = (cookie == null || cookie.isEmpty()) ? null : cookie;
         sReferer = (referer == null || referer.isEmpty()) ? null : referer;
-        int n = Math.max(1, Math.min(threads, 8));
+        int n = Math.max(1, Math.min(threads, 16));
 
         // 1) 探测：是否支持 Range，以及总大小
         long total = -1;
@@ -136,7 +157,8 @@ public final class MultiDownloader {
             }
             String ct = probe.getContentType();
             if (isTextual(ct)) {
-                throw new Exception("该地址返回的是网页/错误信息，不是音频（多半没有版权或需要会员）：" + shortType(ct));
+                throw new Exception("该地址返回的是网页/接口报文，不是文件："
+                        + shortType(ct) + "（链接可能失效，或需要登录）");
             }
         } finally {
             try {
@@ -152,7 +174,9 @@ public final class MultiDownloader {
         // 2) 不支持 Range 或文件太小 → 单线程
         if (!rangeOk || total < 2 * 1024 * 1024 || n == 1) {
             boolean okSingle = single(url, out, p);
-            verifyDownloaded(out);
+            if (verify) {
+                verifyDownloaded(out);
+            }
             return okSingle;
         }
 
@@ -221,7 +245,9 @@ public final class MultiDownloader {
         if (p != null) {
             p.onProgress(total, total);
         }
-        verifyDownloaded(out);
+        if (verify) {
+            verifyDownloaded(out);
+        }
         AppLog.log("DL", "多线程完成 " + n + " 线程 · " + total + " 字节");
         return true;
     }
@@ -244,6 +270,9 @@ public final class MultiDownloader {
                 long done = 0;
                 int r;
                 while ((r = in.read(buf)) > 0) {
+                    if (sCancel) {
+                        throw new Exception("已取消");
+                    }
                     raf.write(buf, 0, r);
                     done += r;
                     if (p != null) {
@@ -286,6 +315,9 @@ public final class MultiDownloader {
                 int r;
                 long lastUi = 0;
                 while ((r = in.read(buf)) > 0) {
+                    if (sCancel) {
+                        throw new Exception("已取消");
+                    }
                     fo.write(buf, 0, r);
                     done += r;
                     long now = System.currentTimeMillis();
