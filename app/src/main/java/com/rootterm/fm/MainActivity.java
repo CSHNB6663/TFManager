@@ -752,6 +752,10 @@ public class MainActivity extends Activity {
                 p.leftMargin = to.leftMargin;
                 p.bottomMargin = to.bottomMargin;
                 mNavPill.setLayoutParams(p);
+                // 动画期间 item 被压窄，选中块几何会算错 —— 结束再摆一次
+                if (mMiuixNav != null) {
+                    mMiuixNav.refreshIndicator();
+                }
             }
         });
         va.start();

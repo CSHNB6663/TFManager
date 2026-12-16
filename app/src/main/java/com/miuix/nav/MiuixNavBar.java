@@ -258,6 +258,17 @@ public class MiuixNavBar extends FrameLayout {
         return this;
     }
 
+    /** 展开动画结束后重新摆正选中块（此时 item 的几何才是最终的）。 */
+    public void refreshIndicator() {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                styleAll();
+                moveIndicator(false);
+            }
+        });
+    }
+
     /** 圆球模式（目录管理页左下那个小球）：只留当前项的图标，其他项与文字隐藏。 */
     private boolean mOrbMode;
 
