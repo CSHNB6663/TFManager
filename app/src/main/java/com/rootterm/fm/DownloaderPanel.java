@@ -239,6 +239,13 @@ public class DownloaderPanel extends LinearLayout {
         mLastTime = System.currentTimeMillis();
         mStartTime = mLastTime;
         final boolean resuming = new File(out.getAbsolutePath() + ".tfdl").exists();
+        if (!resuming) {
+            // FUSE 里可能留个「幽灵条目」（之前用 root 删过同一个名字）→ 建文件会 EEXIST，先删一次
+            try {
+                out.delete();
+            } catch (Throwable ignored) {
+            }
+        }
         setStatus(resuming ? "接着上次没下完的部分继续…" : ("连接中…  " + mThreads + " 线程"));
         mPath.setText("保存到 " + out.getAbsolutePath());
 
@@ -246,20 +253,35 @@ public class DownloaderPanel extends LinearLayout {
             @Override
             public void run() {
                 try {
-                    boolean ok = MultiDownloader.downloadAny(url, out, mThreads,
-                            new MultiDownloader.Progress() {
-                                @Override
-                                public void onProgress(long done, long total) {
-                                    final long d = done;
-                                    final long t = total;
-                                    mHandler.post(new Runnable() {
-                                        @Override
-                                        public void run() {
-                                            showProgress(d, t);
-                                        }
-                                    });
-                                }
-                            });
+                    boolean ok;
+                    try {
+                        ok = MultiDownloader.downloadAny(url, out, mThreads,
+                                new MultiDownloader.Progress() {
+                                    @Override
+                                    public void onProgress(long done, long total) {
+                                        final long d = done;
+                                        final long t = total;
+                                        mHandler.post(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                showProgress(d, t);
+                                            }
+                                        });
+                                    }
+                                });
+                    } catch (Throwable e1) {
+                        String m1 = String.valueOf(e1.getMessage());
+                        if (m1.contains("EEXIST")) {
+                            // 幽灵条目：删掉再用同名试一次
+                            try {
+                                out.delete();
+                            } catch (Throwable ignored) {
+                            }
+                            ok = MultiDownloader.downloadAny(url, out, mThreads, null);
+                        } else {
+                            throw e1;
+                        }
+                    }
                     final long len = out.length();
                     final long cost = Math.max(1, System.currentTimeMillis() - mStartTime);
                     if (ok) {
