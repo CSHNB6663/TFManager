@@ -23,12 +23,12 @@ public class DualFilePanel extends LinearLayout implements FileBrowserPanel.Host
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
-    private static final int F_BG = 0xFFFFFFFF;
-    private static final int F_PAGE = 0xFFF7F8FA;
-    private static final int F_TEXT = 0xFF222222;
-    private static final int F_DIM = 0xFF9AA0A6;
-    private static final int F_LINE = 0xFFF0F1F3;
-    private static final int F_ICON = 0xFF191919;
+    private static int F_BG = 0xFFFFFFFF;
+    private static int F_PAGE = 0xFFF7F8FA;
+    private static int F_TEXT = 0xFF222222;
+    private static int F_DIM = 0xFF9AA0A6;
+    private static int F_LINE = 0xFFF0F1F3;
+    private static int F_ICON = 0xFF191919;
 
     /** 记住上次的模式（切换 Tab 后仍保持）。 */
     private static boolean sDual = true;
@@ -49,6 +49,13 @@ public class DualFilePanel extends LinearLayout implements FileBrowserPanel.Host
 
     public DualFilePanel(Context ctx) {
         super(ctx);
+        boolean dark = ThemeColors.isDarkCompat();
+        F_BG = dark ? 0xFF1C1E22 : 0xFFFFFFFF;
+        F_PAGE = dark ? 0xFF16181B : 0xFFF7F8FA;
+        F_TEXT = dark ? 0xFFECEFF1 : 0xFF222222;
+        F_DIM = dark ? 0xFF9AA0A6 : 0xFF9AA0A6;
+        F_LINE = dark ? 0xFF33363B : 0xFFF0F1F3;
+        F_ICON = dark ? 0xFFECEFF1 : 0xFF191919;
         setOrientation(VERTICAL);
         setLayoutParams(new ViewGroup.LayoutParams(MATCH, MATCH));
         setBackgroundColor(F_PAGE);

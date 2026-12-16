@@ -2285,7 +2285,9 @@ public class MainActivity extends Activity {
     
     /** 首页右上角的长条按钮：番茄小说下载。 */
     private View buildNovelStrip() {
-        return buildStrip("番茄小说", "ic_file_ebook", 0xFFEAF1FF, 0xFFDCE8FF,
+        boolean dark = ThemeColors.isDark(this);
+        return buildStrip("番茄小说", "ic_file_ebook",
+                dark ? 0xFF263D5F : 0xFFEAF1FF, dark ? 0xFF1E2E47 : 0xFFDCE8FF,
                 ThemeColors.ACCENT, new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -2296,8 +2298,10 @@ public class MainActivity extends Activity {
 
     /** 首页右上角长条按钮（音乐）。 */
     private View buildMusicStrip() {
-        return buildStrip("在线音乐", "ic_file_audio", 0xFFF0ECFF, 0xFFE4DDFF,
-                0xFF6A4CE0, new View.OnClickListener() {
+        boolean dark = ThemeColors.isDark(this);
+        return buildStrip("在线音乐", "ic_file_audio",
+                dark ? 0xFF3A2C5F : 0xFFF0ECFF, dark ? 0xFF2B2145 : 0xFFE4DDFF,
+                dark ? 0xFFB39DFF : 0xFF6A4CE0, new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         showMusicSearch();

@@ -60,20 +60,21 @@ public class FileBrowserPanel extends LinearLayout {
 
     // ------------------------------------------------------------ MIUIX（HyperOS）配色
 
-    private static final int F_BG = 0xFFFFFFFF;        // 列表/卡片底
-    private static final int F_GLASS = 0xF2FFFFFF;     // 玻璃卡片底
+    // 主题色：构造时按深色模式刷新（见 syncThemeColors）
+    private static int F_BG = 0xFFFFFFFF;        // 列表/卡片底
+    private static int F_GLASS = 0xF2FFFFFF;     // 玻璃卡片底
     private static final int F_PAGE = 0xFFF7F8FA;      // 页面底色（MIUIX 灰）
-    private static final int F_TEXT = 0xFF191919;      // 主文字
-    private static final int F_DIM = 0xFF8A8F98;       // 次要文字
+    private static int F_TEXT = 0xFF191919;      // 主文字
+    private static int F_DIM = 0xFF8A8F98;       // 次要文字
     private static final int F_LINE = 0xFFF0F1F3;      // 分隔线
-    private static final int F_ICON = 0xFF191919;      // 顶栏图标
+    private static int F_ICON = 0xFF191919;      // 顶栏图标
     private static int F_ROOT = 0xFF3482FF;          // 主色（Monet 动态）
     private static int F_ACCENT = 0xFF3482FF;        // 强调色（Monet 动态）
     private static final int F_ICON_BG = 0xFF3482FF;   // 文件夹图标底（蓝）
     private static final int F_ICON_FILE = 0xFFAAB0B8; // 文件图标底（灰）
     private static final int F_ICON_LINK = 0xFFF0A23C; // 链接图标底（橙）
     private static final int F_ICON_UNKNOWN = 0xFFC6CBD1;
-    private static final int F_WHITE = 0xFFFFFFFF;
+    private static int F_WHITE = 0xFFFFFFFF;
     private static final int F_RED = 0xFFE8481F;
     private static final int F_FIELD = 0xFFF2F3F5;     // 输入/胶囊底
     private static final int F_RADIUS_CARD = 16;
@@ -315,8 +316,20 @@ public class FileBrowserPanel extends LinearLayout {
 
     // ------------------------------------------------------------ 构造 / 布局
 
+    /** 按当前深色模式刷新本类主题色（每次构造都刷，切模式重启后生效）。 */
+    static void syncThemeColors() {
+        boolean dark = ThemeColors.isDarkCompat();
+        F_BG = dark ? 0xFF1C1E22 : 0xFFFFFFFF;
+        F_GLASS = dark ? 0xF21C1E22 : 0xF2FFFFFF;
+        F_TEXT = dark ? 0xFFECEFF1 : 0xFF191919;
+        F_DIM = dark ? 0xFF9AA0A6 : 0xFF8A8F98;
+        F_ICON = dark ? 0xFFECEFF1 : 0xFF191919;
+        F_WHITE = dark ? 0xFF1C1E22 : 0xFFFFFFFF;
+    }
+
     public FileBrowserPanel(Context ctx) {
         super(ctx);
+        syncThemeColors();
         this.ctx = ctx;
         this.act = (ctx instanceof Activity) ? (Activity) ctx : null;
         setOrientation(VERTICAL);
@@ -1054,11 +1067,9 @@ public class FileBrowserPanel extends LinearLayout {
         row.addView(texts, tlp);
 
         h.name = UiConfig.text(ctx, "", 15f, F_TEXT);
-        // 名字最多占两行，太长的再缩一号字 —— 别一上来就 … 截断
-        h.name.setSingleLine(false);
-        h.name.setMaxLines(2);
-        h.name.setEllipsize(TextUtils.TruncateAt.END);
-        h.name.setLineSpacing(0f, 1.05f);
+        // 单行 + 中间省略（保留文件名首尾，比断成两行好读），长名再缩一号字
+        h.name.setSingleLine(true);
+        h.name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         texts.addView(h.name, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         h.meta = UiConfig.text(ctx, "", 11f, F_DIM);
@@ -1180,7 +1191,7 @@ public class FileBrowserPanel extends LinearLayout {
             h.icon.setType(p.iconTypeFor(e));
             final String dn = e.displayName();
             h.name.setText(dn);
-            h.name.setTextSize(dn != null && dn.length() > 24 ? 12.5f : 15f);
+            h.name.setTextSize(dn != null && dn.length() > 14 ? 13f : 15f);
             h.meta.setText(p.metaText(e));
 
             // 行入场：淡入 + 轻微上浮，按位置错峰（只在新内容出现时播）

@@ -83,7 +83,12 @@ public class FastbootPanel extends LinearLayout {
         // 状态玻璃卡
         MiuixGlass card = new MiuixGlass(ctx);
         card.radiusDp(MiuixTheme.RADIUS_MEDIUM);
-        card.tint(0xF2FFFFFF, 0xE0FFFFFF);
+        if (ThemeColors.isDark(ctx)) {
+            card.tint(0xFF24272C, 0xFF1C1E22);
+        } else {
+            card.tint(0xF2FFFFFF, 0xE0FFFFFF);
+        }
+        card.rim(ThemeColors.isDark(ctx) ? 0x33FFFFFF : 0xB3FFFFFF, 0x33000000);
         card.paddingDp(14, 13, 14, 13);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -263,7 +268,7 @@ public class FastbootPanel extends LinearLayout {
 
         mCmdOut = new TextView(ctx);
         mCmdOut.setTextSize(11.5f);
-        mCmdOut.setTextColor(0xFF2A2E35);
+        mCmdOut.setTextColor(ThemeColors.isDark(ctx) ? 0xFFECEFF1 : 0xFF2A2E35);
         mCmdOut.setTypeface(android.graphics.Typeface.MONOSPACE);
         mCmdOut.setTextIsSelectable(true);
         mCmdOut.setLineSpacing(dp(2), 1f);
