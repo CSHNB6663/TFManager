@@ -41,6 +41,7 @@ public class MiuixNavBar extends FrameLayout {
         LinearLayout view;
         ImageView icon;
         TextView label;
+        TextView badge;
         String title;
         int iconRes;
     }
@@ -142,6 +143,8 @@ public class MiuixNavBar extends FrameLayout {
         MiuixMaterial im = mIndicator.material();
         im.tintTop = MiuixMaterial.withAlpha(indicator, 0xFF);
         im.tintBottom = MiuixMaterial.withAlpha(indicator, 0xF0);
+        im.rimLight = 0xCCFFFFFF;
+        im.rimDark = 0x14000000;
         mIndicator.material(im);
         styleAll();
         return this;
@@ -161,29 +164,45 @@ public class MiuixNavBar extends FrameLayout {
         LinearLayout item = new LinearLayout(getContext());
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(MiuixTheme.dp(getContext(), 9), MiuixTheme.dp(getContext(), 6),
-                MiuixTheme.dp(getContext(), 9), MiuixTheme.dp(getContext(), 6));
-        item.setMinimumWidth(MiuixTheme.dp(getContext(), 58));
+        item.setPadding(MiuixTheme.dp(getContext(), 15), MiuixTheme.dp(getContext(), 9),
+                MiuixTheme.dp(getContext(), 15), MiuixTheme.dp(getContext(), 9));
+        item.setMinimumWidth(MiuixTheme.dp(getContext(), 72));
 
+        // 图标外套一层 FrameLayout，右上角挂角标
+        FrameLayout iconWrap = new FrameLayout(getContext());
         ImageView icon = new ImageView(getContext());
         if (iconRes != 0) {
             icon.setImageResource(iconRes);
         }
-        item.addView(icon, new LinearLayout.LayoutParams(
-                MiuixTheme.dp(getContext(), 22), MiuixTheme.dp(getContext(), 22)));
+        iconWrap.addView(icon, new FrameLayout.LayoutParams(
+                MiuixTheme.dp(getContext(), 23), MiuixTheme.dp(getContext(), 23),
+                Gravity.CENTER));
+
+        TextView badge = new TextView(getContext());
+        badge.setTextSize(9.5f);
+        badge.setTextColor(0xFFFFFFFF);
+        badge.setGravity(Gravity.CENTER);
+        badge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                MiuixTheme.dp(getContext(), 16), MiuixTheme.dp(getContext(), 16),
+                Gravity.TOP | Gravity.END);
+        iconWrap.addView(badge, blp);
+        item.addView(iconWrap, new LinearLayout.LayoutParams(
+                MiuixTheme.dp(getContext(), 26), MiuixTheme.dp(getContext(), 26)));
 
         TextView label = new TextView(getContext());
         label.setText(title);
-        label.setTextSize(11f);
+        label.setTextSize(11.5f);
         label.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = MiuixTheme.dp(getContext(), 3);
+        tlp.topMargin = MiuixTheme.dp(getContext(), 4);
         item.addView(label, tlp);
 
         it.view = item;
         it.icon = icon;
         it.label = label;
+        it.badge = badge;
 
         final int index = mItems.size();
         item.setOnClickListener(new View.OnClickListener() {
@@ -207,6 +226,33 @@ public class MiuixNavBar extends FrameLayout {
                 moveIndicator(false);
             }
         });
+        return this;
+    }
+
+    /** 给某一项挂右上角角标（空字符串 = 隐藏）。 */
+    public MiuixNavBar badge(int index, String text) {
+        return badge(index, text, 0xFF3482FF);
+    }
+
+    public MiuixNavBar badge(int index, String text, int bgColor) {
+        if (index < 0 || index >= mItems.size()) {
+            return this;
+        }
+        TextView b = mItems.get(index).badge;
+        if (b == null) {
+            return this;
+        }
+        if (text == null || text.length() == 0) {
+            b.setVisibility(View.GONE);
+            return this;
+        }
+        b.setText(text);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        g.setColor(bgColor);
+        b.setBackground(g);
+        b.setVisibility(View.VISIBLE);
         return this;
     }
 
@@ -293,7 +339,7 @@ public class MiuixNavBar extends FrameLayout {
             int color = active ? mActiveColor : mInactiveColor;
             if (it.icon != null) {
                 it.icon.setColorFilter(color);
-                it.icon.setAlpha(active ? 1f : 0.72f);
+                it.icon.setAlpha(1f);
             }
             if (it.label != null) {
                 it.label.setTextColor(color);

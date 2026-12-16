@@ -566,7 +566,7 @@ public class MainActivity extends Activity {
                 selectTab(index);
             }
         });
-        mMiuixNav.colors(C_NAV_ACTIVE_BG, C_ACCENT, 0xFF3A3F45);
+        mMiuixNav.colors(0xFFECEDEF, C_ACCENT, 0xFF17181B);
         mMiuixNav.installDrag();
 
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
@@ -1740,6 +1740,12 @@ public class MainActivity extends Activity {
                 AppLog.log("UPDATE", "check ok=" + r.ok + " remote=" + r.versionName
                         + " err=" + r.error);
                 if (r.ok && isNewer(r)) {
+                    try {
+                        if (mMiuixNav != null) {
+                            mMiuixNav.badge(3, "新", 0xFFE5484D);
+                        }
+                    } catch (Throwable ignored) {
+                    }
                     showForceUpdate(r);
                 }
             }
