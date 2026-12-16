@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # 小米 / 红米 开机第二屏「自检日志」动画 · 快速滚动版（按分辨率生成）
+# 参数已瘦身：24fps / 72 帧 / 12 循环帧 / 16 色，保持日志飞速滚动观感
 import os, zipfile, shutil, random
 from PIL import Image, ImageDraw, ImageFont
 
@@ -115,10 +116,10 @@ def build(W, H, tag, outdir):
     vis = (y_bot - y_top) // LH
     y_prog = int(H * 0.875)
 
-    # 每帧滚 1.15 行 —— 飞速
-    SCROLL = 1.15
-    FRAMES = 96
-    tail = 22
+    # 每帧滚 1.6 行 —— 帧数少了但速度更快，飞滚观感不变（甚至更顺）
+    SCROLL = 1.6
+    FRAMES = 72
+    tail = 12
 
     srcp = "/tmp/ba_src_" + tag
     if os.path.isdir(srcp):
@@ -172,15 +173,16 @@ def build(W, H, tag, outdir):
                    font=fM, fill=ACCENT)
         return im
 
+    COLORS = 16
     for i in range(FRAMES):
-        frame(i, False).convert("P", palette=Image.ADAPTIVE, colors=32).save(
+        frame(i, False).convert("P", palette=Image.ADAPTIVE, colors=COLORS).save(
             srcp + "/part0/%05d.png" % i, optimize=True)
     for i in range(tail):
-        frame(i, True).convert("P", palette=Image.ADAPTIVE, colors=32).save(
+        frame(i, True).convert("P", palette=Image.ADAPTIVE, colors=COLORS).save(
             srcp + "/part1/%05d.png" % i, optimize=True)
 
     with open(srcp + "/desc.txt", "w") as f:
-        f.write("%d %d 30\n" % (W, H))
+        f.write("%d %d 24\n" % (W, H))
         f.write("p 1 0 part0\n")
         f.write("p 0 0 part1\n")
 
@@ -190,7 +192,7 @@ def build(W, H, tag, outdir):
         for part in ("part0", "part1"):
             for fn in sorted(os.listdir(srcp + "/" + part)):
                 z.write(srcp + "/" + part + "/" + fn, part + "/" + fn)
-    frame(34, False).save(outdir + "/预览-%dx%d.png" % (W, H))
+    frame(26, False).save(outdir + "/预览-%dx%d.png" % (W, H))
     print("built", zpath, round(os.path.getsize(zpath) / 1024 / 1024, 2), "MB")
     shutil.rmtree(srcp)
 
@@ -199,9 +201,21 @@ if os.path.isdir(OUT):
     shutil.rmtree(OUT)
 os.makedirs(OUT)
 
-# 手机（20:9，2023-2027 小米/红米主流）与平板（16:10）
-build(1080, 2400, "phone", OUT)
-build(2880, 1800, "pad", OUT)
+# 手机（20:9，2023-2027 小米/红米主流）与平板（16:10 / 竖屏），共 10 个分辨率
+SIZES = [
+    (1080, 2400, "phone"),   # 20:9 主流：Note 13/14、K70E 等
+    (1200, 2670, "phone"),   # 小米 14 / 15
+    (1220, 2712, "phone"),   # Note 13 Pro、K70E、Turbo 3
+    (1260, 2800, "phone"),   # Redmi 2K 新机型
+    (1440, 3200, "phone"),   # 2K：K70 / K80、13/14 Ultra
+    (1800, 2880, "phone"),   # Pad 6 Pro 竖屏（面板原生方向）
+    (2560, 1600, "pad"),     # 小尺寸平板（Redmi Pad 等）
+    (2880, 1800, "pad"),     # 平板横屏（Pad 6 Max 等）
+    (3000, 2120, "pad"),     # Pad 7 系列
+    (3048, 2032, "pad"),     # Pad 6S Pro
+]
+for W, H, tag in SIZES:
+    build(W, H, tag, OUT)
 
 with open(OUT + "/说明.txt", "w", encoding="utf-8") as f:
     f.write("""小米 / 红米 开机第二屏「自检日志」动画 · 飞速滚动版
@@ -237,6 +251,6 @@ bootanimation-2880x1800.zip   平板用（16:10：小米 Pad 6 / 6 Pro / 6 Max /
 注意
 ----
 · bootanimation.zip 必须 STORE（不压缩）存储，本包已是，别用「压缩」工具重打包
-· desc.txt 第一行 = 宽 高 帧率（30fps）
+· desc.txt 第一行 = 宽 高 帧率（24fps）
 """)
 print("done →", OUT)

@@ -14,6 +14,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -45,6 +47,12 @@ public class DownloaderPanel extends LinearLayout {
     private final ProgressBar mBar;
     private final TextView mStart;
     private final TextView mCancel;
+    private final TextView mPause;
+    private final TextView mQueueText;
+    private final EditText mLimit;
+    private final List<String> mQueue = new ArrayList<String>();
+    private volatile boolean mPaused;
+    private volatile boolean mCancelCurrent;
     private final TextView[] mChips = new TextView[4];
     private final int[] mChipN = {1, 4, 8, 16};
 
@@ -163,9 +171,47 @@ public class DownloaderPanel extends LinearLayout {
         LinearLayout.LayoutParams cnlp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         cnlp.leftMargin = dp(8);
         btnRow.addView(mCancel, cnlp);
+        mPause = makePill("暂停", COLOR_CHIP_OFF, COLOR_CHIP_OFF_TEXT);
+        mPause.setVisibility(GONE);
+        LinearLayout.LayoutParams pnlp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        pnlp.leftMargin = dp(8);
+        btnRow.addView(mPause, pnlp);
+        TextView enqueue = makePill("+ 队列", COLOR_CHIP_OFF, COLOR_CHIP_OFF_TEXT);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        elp.leftMargin = dp(8);
+        btnRow.addView(enqueue, elp);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         blp.topMargin = dp(10);
         addView(btnRow, blp);
+
+        // 限速输入 + 队列显示
+        LinearLayout optRow = new LinearLayout(ctx);
+        optRow.setOrientation(HORIZONTAL);
+        optRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView limLab = new TextView(ctx);
+        limLab.setText("限速 KB/s（0=不限）");
+        limLab.setTextSize(12f);
+        limLab.setTextColor(COLOR_DIM);
+        optRow.addView(limLab);
+        mLimit = new EditText(ctx);
+        mLimit.setHint("0");
+        mLimit.setSingleLine(true);
+        mLimit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        mLimit.setTextSize(13f);
+        mLimit.setBackgroundColor(0xFFF2F4F6);
+        mLimit.setPadding(dp(8), dp(4), dp(8), dp(4));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(90), LayoutParams.WRAP_CONTENT);
+        mlp.leftMargin = dp(8);
+        optRow.addView(mLimit, mlp);
+        LinearLayout.LayoutParams orlp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        orlp.topMargin = dp(8);
+        addView(optRow, orlp);
+
+        mQueueText = new TextView(ctx);
+        mQueueText.setTextSize(11.5f);
+        mQueueText.setTextColor(COLOR_DIM);
+        mQueueText.setPadding(dp(2), dp(6), dp(2), dp(2));
+        addView(mQueueText, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         mStart.setOnClickListener(new OnClickListener() {
             @Override
@@ -177,8 +223,33 @@ public class DownloaderPanel extends LinearLayout {
             @Override
             public void onClick(View v) {
                 if (mRunning) {
+                    mCancelCurrent = true;
                     MultiDownloader.cancel();
                     setStatus("正在取消…");
+                }
+            }
+        });
+        mPause.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mPaused = !mPaused;
+                mPause.setText(mPaused ? "继续" : "暂停");
+                setStatus(mPaused ? "已暂停（当前任务仍在收尾，下一任务暂停）" : "已继续");
+            }
+        });
+        enqueue.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String u = mUrl.getText().toString().trim();
+                if (!u.toLowerCase(Locale.US).startsWith("http")) {
+                    setStatus("先粘贴一条 http 直链");
+                    return;
+                }
+                mQueue.add(u);
+                renderQueue();
+                setStatus("已加入队列（" + mQueue.size() + " 个）" + (mRunning ? "" : " · 点开始下载或等当前完成"));
+                if (!mRunning) {
+                    runNext();
                 }
             }
         });
@@ -213,10 +284,65 @@ public class DownloaderPanel extends LinearLayout {
 
     // ------------------------------------------------------------ 下载
 
+    private void applySpeedLimit() {
+        try {
+            String t = mLimit.getText().toString().trim();
+            long kb = t.length() == 0 ? 0 : Long.parseLong(t);
+            MultiDownloader.setSpeedLimit(kb > 0 ? kb * 1024L : 0);
+        } catch (Throwable ignored) {
+            MultiDownloader.setSpeedLimit(0);
+        }
+    }
+
+    private void renderQueue() {
+        if (mQueueText == null) {
+            return;
+        }
+        if (mQueue.isEmpty()) {
+            mQueueText.setText("队列：空");
+        } else {
+            StringBuilder sb = new StringBuilder("队列 " + mQueue.size() + " 个：");
+            for (int i = 0; i < mQueue.size() && i < 6; i++) {
+                sb.append("\n").append(i + 1).append(". ").append(nameOf(mQueue.get(i)));
+            }
+            if (mQueue.size() > 6) {
+                sb.append("\n… 还有 ").append(mQueue.size() - 6).append(" 个");
+            }
+            mQueueText.setText(sb.toString());
+        }
+    }
+
+    private static String nameOf(String url) {
+        try {
+            String path = android.net.Uri.parse(url).getPath();
+            if (path != null) {
+                int i = path.lastIndexOf('/');
+                if (i >= 0 && i + 1 < path.length()) {
+                    return android.net.Uri.decode(path.substring(i + 1));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return url;
+    }
+
+    /** 从队列取下一个开始（串行）。 */
+    private void runNext() {
+        if (mRunning || mPaused || mQueue.isEmpty()) {
+            return;
+        }
+        String next = mQueue.remove(0);
+        mUrl.setText(next);
+        renderQueue();
+        startDownload();
+    }
+
     private void startDownload() {
         if (mRunning) {
             return;
         }
+        applySpeedLimit();
+        mCancelCurrent = false;
         final String url = mUrl.getText().toString().trim();
         if (url.length() == 0) {
             setStatus("先粘贴下载链接");
@@ -234,6 +360,8 @@ public class DownloaderPanel extends LinearLayout {
         mRunning = true;
         mStart.setAlpha(0.4f);
         mCancel.setVisibility(VISIBLE);
+        mPause.setVisibility(VISIBLE);
+        mPause.setText("暂停");
         mBar.setProgress(0);
         mLastBytes = 0;
         mLastTime = System.currentTimeMillis();
@@ -323,8 +451,18 @@ public class DownloaderPanel extends LinearLayout {
         mRunning = false;
         mStart.setAlpha(1f);
         mCancel.setVisibility(GONE);
+        mPause.setVisibility(GONE);
         if (mListener != null) {
             mListener.onFinished(path, ok);
+        }
+        // 队列串行：取消不接着跑，失败/成功后都跑下一个
+        if (!mCancelCurrent && !mQueue.isEmpty()) {
+            mHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    runNext();
+                }
+            }, 400);
         }
     }
 

@@ -58,6 +58,13 @@ import android.widget.Toast;
  *   <li>底部浮动胶囊导航：首页 · <b>目录管理（中间）</b> · 设置；</li>
  *   <li>「目录管理」页就是原来那套文件管理器（左右双栏、列表、底栏都不变）；</li>
  *   <li>终端从首页 / 设置里的「终端」打开（全屏页，左上角 ← 返回）；UI 已适配 MIUIX 深色。</li>
+ *   <li>大部分面板已拆成独立类，MainActivity 只做「页面容器 + 入口」，新增功能优先放独立类：</li>
+ *   <ul>
+ *     <li>文件管理 DualFilePanel / 搜索 SearchPanel / 存储分析 StoragePanel</li>
+ *     <li>应用管理 AppManagerPanel / 多线程下载 DownloaderPanel / 温控 ThermalPanel</li>
+ *     <li>开机动画 BootAnimPanel / 回收站 TrashBin / 音乐 MusicPlayer+MusicLibraryPanel</li>
+ *     <li>分区 PartitionPanel+fastboot.FastbootPanel / 终端 TerminalPanel</li>
+ *   </ul>
  * </ul>
  */
 public class MainActivity extends Activity {
@@ -69,14 +76,15 @@ public class MainActivity extends Activity {
     private static final int TAB_COUNT = 4;
 
     private static int C_BG = 0xFFF7F8FA;
-    private static final int C_CARD = 0xFFFFFFFF;
-    private static final int C_TEXT = 0xFF191919;
-    private static final int C_DIM = 0xFF8A8F98;
-    private static final int C_LINE = 0xFFF0F1F3;
+    private static int C_CARD = 0xFFFFFFFF;
+    private static int C_TEXT = 0xFF191919;
+    private static int C_DIM = 0xFF8A8F98;
+    private static int C_LINE = 0xFFF0F1F3;
     private static int C_ACCENT = 0xFF3482FF;
-    private static final int C_OK = 0xFF1FA35B;
-    private static final int C_OK_BG = 0xFFE7F7EC;
+    private static int C_OK = 0xFF1FA35B;
+    private static int C_OK_BG = 0xFFE7F7EC;
     private static int C_NAV_ACTIVE_BG = 0xFFE8F0FF;
+    private static int C_NAV_INACTIVE = 0xFF17181B;
 
     private SwipeBox mPages;   // 实际是 SwipeBox
     private LinearLayout mHomePage;
@@ -156,9 +164,18 @@ public class MainActivity extends Activity {
         Shell.loadExecMode(this);
         com.miuix.glass.MiuixGlass.detectLowPower(this);
         JankMonitor.start();
-        C_BG = ThemeColors.SURFACE;
+        C_BG = ThemeColors.surface();
+        C_CARD = ThemeColors.card();
+        C_TEXT = ThemeColors.text();
+        C_DIM = ThemeColors.dim();
+        C_LINE = ThemeColors.outline();
         C_ACCENT = ThemeColors.ACCENT;
+        C_OK = ThemeColors.success();
+        C_OK_BG = ThemeColors.successContainer();
         C_NAV_ACTIVE_BG = ThemeColors.ACCENT_CONTAINER;
+        C_NAV_INACTIVE = ThemeColors.isDark(this) ? 0xFFB6BCC6 : 0xFF17181B;
+        // 终端页等使用 UiConfig 常量的地方一并同步深色模式
+        UiConfig.syncTheme();
         UiConfig.ACCENT = ThemeColors.ACCENT;
         UiConfig.ON_ACCENT = ThemeColors.ON_ACCENT;
         setupWindow();
@@ -276,7 +293,8 @@ public class MainActivity extends Activity {
     }
 
     private void updateSystemBars() {
-        boolean darkBg = false; // 所有页面都是浅色底
+        // 深色模式（含跟随系统生效为深色）时用深色系统栏，图标走浅色
+        boolean darkBg = ThemeColors.isDark(this);
         if (Build.VERSION.SDK_INT < 30) {
             int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
             if (!darkBg && Build.VERSION.SDK_INT >= 23) {
@@ -438,7 +456,7 @@ public class MainActivity extends Activity {
 
         // 番茄登录浮层（挂在 mPages 之外，避免切页手势抢走滑块拖动）
         mFanqieCard = new FrameLayout(this);
-        mFanqieCard.setBackgroundColor(0xFFFFFFFF);
+        mFanqieCard.setBackgroundColor(C_CARD);
         mFanqieCard.setVisibility(View.GONE);
 
         mNavContainer = buildBottomNav();   // 高度与 gravity 由 buildBottomNav 自己设定
@@ -545,10 +563,14 @@ public class MainActivity extends Activity {
 
         // 底部渐隐遮罩：从完全透明渐变到页面底色（底部不透明 → 与背景无缝）
         View scrim = new View(this);
+        int scrimColor = ThemeColors.BG_BOTTOM & 0x00FFFFFF;
         android.graphics.drawable.GradientDrawable gd =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00E6EDF9, 0x66E6EDF9, 0xD9E6EDF9, 0xFFE6EDF9});
+                        new int[]{0x00FFFFFF & scrimColor,
+                                (0x66 << 24) | scrimColor,
+                                (0xD9 << 24) | scrimColor,
+                                (0xFF << 24) | scrimColor});
         scrim.setBackground(gd);
         scrim.setClickable(false);
         scrim.setFocusable(false);
@@ -566,7 +588,7 @@ public class MainActivity extends Activity {
                 selectTab(index);
             }
         });
-        mMiuixNav.colors(0xFFECEDEF, C_ACCENT, 0xFF17181B);
+        mMiuixNav.colors(C_NAV_ACTIVE_BG, C_ACCENT, C_NAV_INACTIVE);
         mMiuixNav.installDrag();
 
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
@@ -1078,8 +1100,9 @@ public class MainActivity extends Activity {
         // ---------- 左方块：工作中（绿底 + 大对勾） ----------
         MiuixGlass leftBox = new MiuixGlass(this);
         leftBox.radiusDp(MiuixTheme.RADIUS_MEDIUM);
-        leftBox.tint(0xFFE9F8EE, 0xFFDFF3E6);
-        leftBox.rim(0x33FFFFFF, 0x0D1FA35B);
+        leftBox.tint(ThemeColors.isDark(this) ? 0xFF233A2D : 0xFFE9F8EE,
+                ThemeColors.isDark(this) ? 0xFF1C3024 : 0xFFDFF3E6);
+        leftBox.rim(ThemeColors.isDark(this) ? 0x33C8F0D4 : 0x33FFFFFF, 0x0D1FA35B);
         leftBox.specular(false);
         mHomeStatusBox = leftBox;
 
@@ -1117,7 +1140,8 @@ public class MainActivity extends Activity {
         hmp.topMargin = dp(2);
         leftInner.addView(mHomeMode, hmp);
 
-        mHomeSub = UiConfig.text(this, "", 11f, 0xFF5E6A60);
+        mHomeSub = UiConfig.text(this, "", 11f,
+                ThemeColors.isDark(this) ? 0xFFA9D6B4 : 0xFF5E6A60);
         mHomeSub.setGravity(Gravity.START);
         LinearLayout.LayoutParams hsb = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1739,7 +1763,7 @@ public class MainActivity extends Activity {
         texts.addView(st);
         row.addView(texts, tlp);
 
-        TextView chev = UiConfig.text(this, "›", 18f, 0xFFB6BBC3);
+        TextView chev = UiConfig.text(this, "›", 18f, C_DIM);
         row.addView(chev);
         return row;
     }
@@ -2347,6 +2371,18 @@ public class MainActivity extends Activity {
         // ---------------- 外观（miuix-preference） ----------------
         page.addView(gap(14));
         MiuixPreference.Group look = MiuixPreference.group(this, "外观");
+        // 深色模式：点击循环切换「跟随系统 / 浅色 / 深色」，重启生效。
+        look.clickRow("深色模式", "跟随系统 / 浅色 / 深色（重启生效）",
+                darkModeName(ThemeColors.darkMode(this)),
+                new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        int next = (ThemeColors.darkMode(MainActivity.this) + 1) % 3;
+                        ThemeColors.setDarkMode(MainActivity.this, next);
+                        toast("深色模式：" + DARK_MODE_NAMES[next] + "，重启生效");
+                        refreshSettingsPage();
+                    }
+                });
         final int glassMode = uiPrefs().getInt("glass_mode", 0);
         look.clickRow("玻璃特效", "自动 / 流畅（关闭折射磨砂）/ 完整", glassModeName(glassMode),
                 new MiuixPreference.OnClick() {
@@ -2479,6 +2515,93 @@ public class MainActivity extends Activity {
                     }
                 });
         page.addView(status.build());
+
+        // ---------------- 定时任务 ----------------
+        page.addView(gap(14));
+        MiuixPreference.Group timed = MiuixPreference.group(this, "定时任务");
+        timed.switchRow("定时备份 APK", "每天备份前 " + AutoTasks.APK_BACKUP_LIMIT
+                        + " 个第三方应用到「下载/TF-APK备份」",
+                AutoTasks.apkBackup(this), new MiuixPreference.OnSwitch() {
+                    @Override
+                    public void onChanged(boolean checked) {
+                        AutoTasks.setApkBackup(MainActivity.this, checked);
+                        if (checked) {
+                            if (!NotifyService.enabled(MainActivity.this)) {
+                                NotifyService.setEnabled(MainActivity.this, true);
+                            }
+                            NotifyService.startIfEnabled(MainActivity.this);
+                        }
+                    }
+                });
+        timed.clickRow("备份时间", "点按选择每天几点执行，每天只备份一次",
+                AutoTasks.apkBackupTimeText(this), new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showHourPicker("定时备份 APK", AutoTasks.apkBackupHour(MainActivity.this),
+                                new HourPick() {
+                                    @Override
+                                    public void onPick(int hour) {
+                                        AutoTasks.setApkBackupHour(MainActivity.this, hour);
+                                        refreshSettingsPage();
+                                    }
+                                });
+                    }
+                });
+        timed.switchRow("定时重启", "每天定时执行 reboot（需 root）",
+                AutoTasks.autoReboot(this), new MiuixPreference.OnSwitch() {
+                    @Override
+                    public void onChanged(boolean checked) {
+                        AutoTasks.setAutoReboot(MainActivity.this, checked);
+                        if (checked) {
+                            if (!NotifyService.enabled(MainActivity.this)) {
+                                NotifyService.setEnabled(MainActivity.this, true);
+                            }
+                            NotifyService.startIfEnabled(MainActivity.this);
+                        }
+                    }
+                });
+        timed.clickRow("重启时间", "点按选择每天几点执行，每天只重启一次",
+                AutoTasks.autoRebootTimeText(this), new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showHourPicker("定时重启", AutoTasks.autoRebootHour(MainActivity.this),
+                                new HourPick() {
+                                    @Override
+                                    public void onPick(int hour) {
+                                        AutoTasks.setAutoRebootHour(MainActivity.this, hour);
+                                        refreshSettingsPage();
+                                    }
+                                });
+                    }
+                });
+        timed.switchRow("定时锁屏", "每天定时按电源键锁屏（需 root）",
+                AutoTasks.autoLock(this), new MiuixPreference.OnSwitch() {
+                    @Override
+                    public void onChanged(boolean checked) {
+                        AutoTasks.setAutoLock(MainActivity.this, checked);
+                        if (checked) {
+                            if (!NotifyService.enabled(MainActivity.this)) {
+                                NotifyService.setEnabled(MainActivity.this, true);
+                            }
+                            NotifyService.startIfEnabled(MainActivity.this);
+                        }
+                    }
+                });
+        timed.clickRow("锁屏时间", "点按选择每天几点执行，每天只锁屏一次",
+                AutoTasks.autoLockTimeText(this), new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        showHourPicker("定时锁屏", AutoTasks.autoLockHour(MainActivity.this),
+                                new HourPick() {
+                                    @Override
+                                    public void onPick(int hour) {
+                                        AutoTasks.setAutoLockHour(MainActivity.this, hour);
+                                        refreshSettingsPage();
+                                    }
+                                });
+                    }
+                });
+        page.addView(timed.build());
 
 
         // ---------------- 文件与权限 ----------------
@@ -2919,12 +3042,12 @@ public class MainActivity extends Activity {
     private LinearLayout buildTerminalCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundColor(0xFFFFFFFF);
+        card.setBackgroundColor(C_CARD);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackgroundColor(0xFFF7F8FA);
+        header.setBackgroundColor(ThemeColors.surface());
         header.setPadding(dp(6), 0, dp(12), 0);
 
         // 左上角返回键（MIUIX 风格）—— 代替原来的右上 ✕
@@ -2932,7 +3055,7 @@ public class MainActivity extends Activity {
         int backRes = getResources().getIdentifier("ic_nav_back", "drawable", getPackageName());
         if (backRes != 0) {
             back.setImageResource(backRes);
-            back.setColorFilter(0xFF191919);
+            back.setColorFilter(C_TEXT);
         }
         back.setClickable(true);
         back.setPadding(dp(8), dp(8), dp(8), dp(8));
@@ -2944,7 +3067,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        TextView title = UiConfig.text(this, "终端", 17f, 0xFF191919);
+        TextView title = UiConfig.text(this, "终端", 17f, C_TEXT);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2955,7 +3078,7 @@ public class MainActivity extends Activity {
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
         View line = new View(this);
-        line.setBackgroundColor(0xFFEDEFF2);
+        line.setBackgroundColor(C_LINE);
 
         card.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
@@ -2965,7 +3088,7 @@ public class MainActivity extends Activity {
         // 快捷命令栏：一键发送常用命令到终端（可自定义：长按删除，+ 添加）
         android.widget.HorizontalScrollView qbar = new android.widget.HorizontalScrollView(this);
         qbar.setHorizontalScrollBarEnabled(false);
-        qbar.setBackgroundColor(0xFFFBFBFD);
+        qbar.setBackgroundColor(ThemeColors.surfaceVariant());
         mQuickRow = new LinearLayout(this);
         mQuickRow.setOrientation(LinearLayout.HORIZONTAL);
         mQuickRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -3065,14 +3188,14 @@ public class MainActivity extends Activity {
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackground(roundCard(0xFFFFFFFF, 26));
+        col.setBackground(roundCard(C_CARD, 26));
         col.setClipToOutline(true);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(20), dp(14), dp(16), dp(12));
-        TextView tv = UiConfig.text(this, title, 17f, 0xFF111111);
+        TextView tv = UiConfig.text(this, title, 17f, C_TEXT);
         tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         bar.addView(tv, new LinearLayout.LayoutParams(0,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -3197,11 +3320,11 @@ public class MainActivity extends Activity {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackground(roundCard(0xFFFFFFFF, 24));
+        col.setBackground(roundCard(C_CARD, 24));
         col.setClipToOutline(true);
         col.setPadding(dp(20), dp(18), dp(20), dp(14));
 
-        TextView t = UiConfig.text(this, "局域网文件服务", 18f, 0xFF111111);
+        TextView t = UiConfig.text(this, "局域网文件服务", 18f, C_TEXT);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         col.addView(t);
 
@@ -3395,7 +3518,7 @@ public class MainActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundCard(0xFFFFFFFF, 24));
+        card.setBackground(roundCard(C_CARD, 24));
         card.setPadding(dp(20), dp(18), dp(20), dp(12));
         card.setClipToOutline(true);
 
@@ -3403,7 +3526,7 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = UiConfig.text(this, "回收站", 18f, 0xFF111111);
+        TextView title = UiConfig.text(this, "回收站", 18f, C_TEXT);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         head.addView(title, new LinearLayout.LayoutParams(0,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -3690,11 +3813,11 @@ public class MainActivity extends Activity {
         // 左边状态方块：root 时绿色玻璃，否则灰色玻璃
         if (mHomeStatusBox != null) {
             if (root) {
-                mHomeStatusBox.tint(0xFFE9F8EE, 0xFFDFF3E6);
+                mHomeStatusBox.tint(C_OK_BG, ThemeColors.isDark(this) ? 0xFF1C3024 : 0xFFDFF3E6);
                 mHomeStatusBox.rim(0x33FFFFFF, 0x0D1FA35B);
             } else {
-                mHomeStatusBox.tint(0xFFF4F5F7, 0xFFEDEFF2);
-                mHomeStatusBox.rim(0x33FFFFFF, 0x0D000000);
+                mHomeStatusBox.tint(ThemeColors.surfaceVariant(), ThemeColors.outline());
+                mHomeStatusBox.rim(0x33FFFFFF, ThemeColors.isDark(this) ? 0x1AFFFFFF : 0x0D000000);
             }
         }
         if (mHomeCheckBadge != null) {
@@ -4350,6 +4473,16 @@ public class MainActivity extends Activity {
     /** 玻璃特效档位。 */
     private static final String[] GLASS_MODE_NAMES = {"自动", "流畅（关闭特效）", "完整特效"};
 
+    /** 深色模式档位（与 ThemeColors 的 0/1/2 对应）。 */
+    private static final String[] DARK_MODE_NAMES = {"跟随系统", "浅色", "深色"};
+
+    private static String darkModeName(int mode) {
+        if (mode == ThemeColors.DARK_LIGHT) {
+            return "浅色";
+        }
+        return mode == ThemeColors.DARK_DARK ? "深色" : "跟随系统";
+    }
+
     private static String glassModeName(int mode) {
         if (mode == 1) {
             return "流畅";
@@ -4449,6 +4582,76 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 时间选择回调（整点 0–23）。 */
+    private interface HourPick {
+        void onPick(int hour);
+    }
+
+    /** 给整点列表行用的简易点击接口（纯 Java 8 匿名类）。 */
+    private interface HourRowClick {
+        void click();
+    }
+
+    /** 整点列表的一行：选中高亮，点击即保存。 */
+    private android.view.View hourRow(final int hour, int current, HourRowClick cb) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = dp(14);
+        row.setPadding(pad, dp(13), pad, dp(13));
+        row.setBackgroundColor(hour == current ? ThemeColors.ACCENT_CONTAINER : 0x00000000);
+
+        TextView label = UiConfig.text(this,
+                String.format(java.util.Locale.US, "%02d:00", hour),
+                MiuixTheme.TEXT_BODY, MiuixTheme.onSurface());
+        label.setTextSize(15f);
+        row.addView(label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (hour == current) {
+            TextView check = UiConfig.text(this, "✓", MiuixTheme.TEXT_BODY, ThemeColors.ACCENT);
+            check.setTextSize(16f);
+            check.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            row.addView(check);
+        }
+        final HourRowClick fcb = cb;
+        row.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View v) {
+                if (fcb != null) {
+                    fcb.click();
+                }
+            }
+        });
+        return row;
+    }
+
+    /** 每小时一格的选择弹窗（0:00–23:00），选中即保存并刷新设置页。 */
+    private void showHourPicker(String title, int current, final HourPick cb) {
+        final android.app.Dialog[] holder = new android.app.Dialog[1];
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < 24; i++) {
+            final int hour = i;
+            list.addView(hourRow(i, current, new HourRowClick() {
+                @Override
+                public void click() {
+                    if (cb != null) {
+                        cb.onPick(hour);
+                    }
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                }
+            }));
+        }
+        holder[0] = MiuixWindow.builder(this)
+                .title("选择" + title + "时间")
+                .message("每天整点执行，一天只执行一次")
+                .content(list)
+                .negative("取消", null)
+                .show();
+    }
+
     private static String musicSourceName(String src) {
         if (MusicSearch.SRC_QQ.equals(src)) {
             return "QQ音乐";
@@ -4464,8 +4667,8 @@ public class MainActivity extends Activity {
         active.setBackgroundColor(ThemeColors.ACCENT);
         active.setTextColor(0xFFFFFFFF);
         for (TextView o : others) {
-            o.setBackgroundColor(0xFFE8EEF8);
-            o.setTextColor(0xFF33507A);
+            o.setBackgroundColor(ThemeColors.ACCENT_CONTAINER);
+            o.setTextColor(ThemeColors.onAccentContainer());
         }
     }
 
@@ -4480,7 +4683,7 @@ public class MainActivity extends Activity {
 
         final CookieLoginPanel panel = new CookieLoginPanel(this, url, title, true);
         final FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(0xFFFFFFFF);
+        overlay.setBackgroundColor(C_CARD);
         overlay.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // 关键：让出状态栏，否则顶部的「刷新 / 完成」会被挡住
@@ -5201,15 +5404,15 @@ public class MainActivity extends Activity {
 
     /** 统一样式：黑字、深灰提示、浅底，保证在玻璃弹窗里可读。 */
     private void styleInput(android.widget.EditText et) {
-        et.setTextColor(0xFF191919);
-        et.setHintTextColor(0xFF9AA0A6);
+        et.setTextColor(C_TEXT);
+        et.setHintTextColor(C_DIM);
         et.setTextSize(13f);
         et.setPadding(dp(10), dp(8), dp(10), dp(8));
         android.graphics.drawable.GradientDrawable g =
                 new android.graphics.drawable.GradientDrawable();
-        g.setColor(0xFFF2F4F8);
+        g.setColor(ThemeColors.surfaceVariant());
         g.setCornerRadius(dp(10));
-        g.setStroke(Math.max(1, dp(0.8f)), 0xFFE3E7EE);
+        g.setStroke(Math.max(1, dp(0.8f)), C_LINE);
         et.setBackground(g);
     }
 

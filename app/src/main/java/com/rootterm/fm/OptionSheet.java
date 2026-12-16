@@ -88,7 +88,7 @@ public final class OptionSheet {
 
             if (i > 0) {
                 View line = new View(act);
-                line.setBackgroundColor(0x14000000);
+                line.setBackgroundColor(ThemeColors.outline());
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) dp(density, 0.6f)));
                 lp.leftMargin = (int) dp(density, 16f);
@@ -233,10 +233,10 @@ public final class OptionSheet {
 
     private static GradientDrawable panelBackground(Activity act) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFDFDFF);
+        g.setColor(ThemeColors.card());
         g.setCornerRadius(dp(act.getResources().getDisplayMetrics().density, 16f));
         g.setStroke(Math.max(1, (int) dp(act.getResources().getDisplayMetrics().density, 0.7f)),
-                0x1A000000);
+                ThemeColors.isDark(act) ? 0x33FFFFFF : 0x1A000000);
         return g;
     }
 

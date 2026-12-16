@@ -9,7 +9,7 @@ import com.rootterm.fm.ThemeColors;
  * miuix-ui：主题（颜色 / 字号 / 圆角 / 间距）。
  *
  * <p>Miuix 用 Compose 的 {@code MiuixTheme} 提供语义色。这里用静态字段承载同一套语义，
- * 颜色来自 Monet 动态取色（{@link ThemeColors}），保证跟随壁纸。</p>
+ * 颜色来自 {@link ThemeColors}，由深色模式开关（跟随系统 / 浅色 / 深色）决定。</p>
  */
 public final class MiuixTheme {
 
@@ -32,7 +32,7 @@ public final class MiuixTheme {
 
     /** 次级表面（分组内嵌）。 */
     public static int surfaceVariant() {
-        return 0xFFF2F3F5;
+        return ThemeColors.surfaceVariant();
     }
 
     /** 强调色。 */
@@ -52,32 +52,32 @@ public final class MiuixTheme {
 
     /** 主文字。 */
     public static int onSurface() {
-        return 0xFF191919;
+        return ThemeColors.text();
     }
 
     /** 次文字。 */
     public static int onSurfaceVariant() {
-        return 0xFF8A8F98;
+        return ThemeColors.dim();
     }
 
     /** 分隔线。 */
     public static int outline() {
-        return 0xFFF0F1F3;
+        return ThemeColors.outline();
     }
 
     /** 成功。 */
     public static int success() {
-        return 0xFF1FA35B;
+        return ThemeColors.success();
     }
 
     /** 成功浅底。 */
     public static int successContainer() {
-        return 0xFFE7F7EC;
+        return ThemeColors.successContainer();
     }
 
     /** 错误。 */
     public static int error() {
-        return 0xFFE8481F;
+        return ThemeColors.error();
     }
 
     // ---------------------------------------------------------------- 形状

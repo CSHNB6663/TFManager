@@ -2,6 +2,8 @@ package com.rootterm.fm;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -26,6 +28,7 @@ public class BootAnimPanel extends LinearLayout {
     private final TextView mInfo;
     private final TextView mStatus;
     private android.widget.ProgressBar mBar;
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
 
     public BootAnimPanel(Context ctx) {
         super(ctx);
@@ -68,6 +71,16 @@ public class BootAnimPanel extends LinearLayout {
         addView(btns, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        // 现场按本机分辨率生成（不依赖预置的固定分辨率包）
+        TextView bGen = makePill("按本机分辨率生成", COLOR_ACCENT, 0xFFFFFFFF);
+        LinearLayout genRow = new LinearLayout(ctx);
+        genRow.setOrientation(HORIZONTAL);
+        genRow.addView(bGen);
+        LinearLayout.LayoutParams genLp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        genLp.topMargin = dp(8);
+        addView(genRow, genLp);
+
         // 下载进度条
         mBar = new android.widget.ProgressBar(ctx, null,
                 android.R.attr.progressBarStyleHorizontal);
@@ -94,6 +107,12 @@ public class BootAnimPanel extends LinearLayout {
             @Override
             public void onClick(View v) {
                 doDownload();
+            }
+        });
+        bGen.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doGenerate();
             }
         });
         b1.setOnClickListener(new OnClickListener() {
@@ -214,6 +233,40 @@ public class BootAnimPanel extends LinearLayout {
 
     private static final String DL_BASE =
             "https://github.com/CSHNB6663/TFManager/releases/download/bootanim-v1/";
+
+    /** 后台按当前屏幕分辨率现场生成 bootanimation.zip，写完复用 doApply() 应用。 */
+    private void doGenerate() {
+        final int w = getResources().getDisplayMetrics().widthPixels;
+        final int h = getResources().getDisplayMetrics().heightPixels;
+        final File out = new File("/sdcard/Download/bootanimation.zip");
+        mBar.setProgress(0);
+        mStatus.setText("正在按 " + w + " × " + h + " 生成动画 zip…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    RuntimeBootAnimGenerator.generate(w, h, out);
+                    mHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            mBar.setProgress(1000);
+                            mStatus.setText("已生成 " + w + " × " + h + " 动画 · 正在应用…");
+                            refreshInfo();
+                            doApply();
+                        }
+                    });
+                } catch (final Throwable t) {
+                    mHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            String msg = t.getMessage();
+                            mStatus.setText("生成失败：" + (msg == null ? t.toString() : msg));
+                        }
+                    });
+                }
+            }
+        }, "bootanim-gen").start();
+    }
 
     /** 按当前分辨率从 GitHub Release 下载对应的动画包（带镜像兜底），下完自动应用。 */
     private void doDownload() {

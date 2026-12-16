@@ -2299,6 +2299,10 @@ public class FileBrowserPanel extends LinearLayout {
         items.add("属性");
         items.add("分享");
         items.add("复制路径");
+        // 追加：单条目（文件/目录都用其他应用打开）
+        items.add("用其他应用打开");
+        // 追加：把文件或整个目录压缩后走现有分享逻辑
+        items.add("压缩后分享");
         if (isExecutable(e)) {
             items.add("以 root 运行");
         }
@@ -2345,9 +2349,133 @@ public class FileBrowserPanel extends LinearLayout {
                     runScript(e, true);
                 } else if ("编辑".equals(label)) {
                     openEditor(e);
+                } else if ("用其他应用打开".equals(label)) {
+                    openWithOtherApp(e);
+                } else if ("压缩后分享".equals(label)) {
+                    zipThenShare(e);
                 }
             }
         });
+    }
+
+    // ------------------------------------------------------------ 追加菜单项：打开 / 压缩分享
+
+    /** 用 content:// URI（ShareProvider）调用系统 ACTION_VIEW，支持文件与目录。 */
+    private void openWithOtherApp(final Entry e) {
+        if (act == null || e == null || e.path == null) {
+            return;
+        }
+        try {
+            final java.io.File f = new java.io.File(e.path);
+            if (!f.exists()) {
+                toast("文件不存在");
+                return;
+            }
+            final Uri u = ShareProvider.uriFor(f);
+            final Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(u, ShareProvider.mimeOf(f.getName()));
+            i.putExtra(Intent.EXTRA_STREAM, u);
+            i.setClipData(ClipData.newRawUri(f.getName(), u));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(Intent.createChooser(i, "用其他应用打开 " + e.name));
+            AppLog.log("OPEN_WITH", "打开 " + e.path + " → " + u);
+        } catch (Throwable t) {
+            AppLog.log("OPEN_WITH", "打开失败: " + e.path, t);
+            copyPath(e.path);
+            toastLong("打开失败，已复制路径");
+        }
+    }
+
+    /** 压缩单个文件/目录到 Download 临时 zip（后台线程 + 进度 toast），完成后走分享逻辑。 */
+    private void zipThenShare(final Entry e) {
+        if (e == null || e.path == null) {
+            return;
+        }
+        try {
+            final java.io.File srcFile = new java.io.File(e.path);
+            if (!srcFile.exists()) {
+                toast("文件不存在");
+                return;
+            }
+            final java.io.File dir = new java.io.File("/sdcard/Download");
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+            String base = e.name == null ? "file" : e.name;
+            // 只保留简单文件名，避免路径穿越或非法字符进入临时名
+            base = base.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (base.length() == 0 || ".".equals(base) || "..".equals(base)) {
+                base = "file";
+            }
+            final java.io.File destFile = new java.io.File(dir,
+                    base + "_" + System.currentTimeMillis() + ".zip");
+            final String dest = destFile.getAbsolutePath();
+            final long t0 = System.currentTimeMillis();
+            toast("压缩准备中… " + e.name);
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final boolean ok = Archiver.zip(new String[]{e.path}, dest,
+                            new Archiver.Progress() {
+                                private int lastToast = -1;
+                                @Override
+                                public void onProgress(int percent) {
+                                    // 每 20% 或完成时回主线程刷新一次 toast 进度
+                                    if (percent < 100 && percent / 20 == lastToast) {
+                                        return;
+                                    }
+                                    lastToast = percent / 20;
+                                    final String msg = "压缩中 " + percent + "% " + e.name;
+                                    postUi(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            toast(msg);
+                                        }
+                                    });
+                                }
+                            });
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (ok && destFile.exists() && destFile.length() > 0) {
+                                toast("压缩完成 " + (System.currentTimeMillis() - t0) / 1000
+                                        + "s，正在分享…");
+                                final String zipName = destFile.getName();
+                                shareZipFile(destFile, zipName);
+                            } else {
+                                toastLong("压缩失败，未生成 zip：" + dest);
+                            }
+                        }
+                    });
+                }
+            }, "zip-share").start();
+        } catch (Throwable t) {
+            AppLog.log("ZIP_SHARE", "压缩分享启动失败: " + e.path, t);
+            toastLong("压缩分享失败：" + safeLine(String.valueOf(t), -1));
+        }
+    }
+
+    /** 复用 sharePath 的 ACTION_SEND + ShareProvider 逻辑分享已生成的 zip。 */
+    private void shareZipFile(final java.io.File f, final String displayName) {
+        if (act == null) {
+            return;
+        }
+        try {
+            final Uri u = ShareProvider.uriFor(f);
+            final Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType(ShareProvider.mimeOf(displayName));
+            i.putExtra(Intent.EXTRA_STREAM, u);
+            i.setClipData(ClipData.newRawUri(displayName, u));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(Intent.createChooser(i, "分享 " + displayName));
+            AppLog.log("ZIP_SHARE", "分享 " + f.getAbsolutePath() + " → " + u);
+        } catch (Throwable t) {
+            AppLog.log("ZIP_SHARE", "分享失败: " + f.getAbsolutePath(), t);
+            copyPath(f.getAbsolutePath());
+            toastLong("分享失败，已复制路径");
+        }
     }
 
     // ------------------------------------------------------------ 复制 / 粘贴 / 删除 / chmod

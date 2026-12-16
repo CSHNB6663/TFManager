@@ -52,3 +52,22 @@ App 里：**工具 → 开机动画 → 下载适配动画**（按当前屏幕�
   KernelSU 解出来还是 0600，bootanim 读不到 → 系统回退到 AOSP 的「android」原生动画。
 - 平板（Pad 6 Pro）开机画面是**竖屏 1800×2880**（面板原生方向），给 2880×1800 会转 90°。
 - KernelSU overlay 不盖 `/product` —— 得 `mount --bind`。
+
+## 充电动画 / 关机动画（同类生成器）
+
+在 `bootanim/` 里还新增了两个同风格变体，都是「黑底 + 等宽字体 BIOS 日志飞速滚动」、
+32 色索引 PNG、`desc.txt` 为 `W H fps` + `p 1 0 part0` + `p 0 0 part1`、
+zip 条目 **STORE 不压缩**：
+
+| 文件 | 生成器 | 动画内容 | 输出文件名 |
+|---|---|---|---|
+| `gen_charge_anim.py` | `python3 gen_charge_anim.py` | 顶部 `XIAOMI / REDMI  FAST CHARGING`，中间大字电量 0→100 递增，底部滚动充电电流 / 电压 / 温度日志，配色加入绿色 / 黄色 | `chargeanimation-<W>x<H>.zip` |
+| `gen_shutdown_anim.py` | `python3 gen_shutdown_anim.py` | 顶部 `XIAOMI / REDMI  SHUTTING DOWN`，日志逐行 `[ OK ] stopping service ...`，最后 `Power off.` 定格 | `shutdownanimation-<W>x<H>.zip` |
+
+两个脚本默认只生成 1080×2400 一份（方便快速验证）；要生成别的分辨率，
+在脚本底部的 `if __name__ == "__main__":` 里改 `build(W, H, tag, OUT)` 的参数即可。
+成品默认写到 `/tmp/charge_anim/` 和 `/tmp/shutdown_anim/`。
+
+用法与开机动画一致：把对应 zip 命名为 `/sdcard/Download/chargeanimation.zip` 或
+`/sdcard/Download/shutdownanimation.zip`，再用 App 的动画应用入口刷入即可；
+`build_module.py` 同样可把它们打成 Magisk / KernelSU 模块。

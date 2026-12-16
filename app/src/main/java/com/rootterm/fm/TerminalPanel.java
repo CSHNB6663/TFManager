@@ -52,8 +52,10 @@ public class TerminalPanel extends LinearLayout {
     /** 启动横幅标题。 */
     private static final String APP_VERSION = "TF管理终端 v" + AppVersion.NAME + " · 面向 Android 17";
 
-    /** 徽标文字颜色（徽标底色为绿/黄，用深色字）。 */
-    private static final int BADGE_TEXT = UiConfig.BG;
+    /** 徽标文字颜色（徽标底色为绿/黄，用深色字；由主题同步）。 */
+    private static int badgeText() {
+        return ThemeColors.isDarkCompat() ? 0xFF101418 : 0xFFFFFFFF;
+    }
 
     private final Context ctx;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -536,7 +538,7 @@ public class TerminalPanel extends LinearLayout {
 
         boolean root = Shell.isRoot();
         badgeView = UiConfig.badge(ctx, root ? "ROOT" : "USER",
-                BADGE_TEXT, root ? UiConfig.OK : UiConfig.WARN);
+                badgeText(), root ? UiConfig.OK : UiConfig.WARN);
         statusBar.addView(badgeView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -729,7 +731,7 @@ public class TerminalPanel extends LinearLayout {
         boolean root = Shell.isRoot();
         if (badgeView != null) {
             badgeView.setText(root ? "ROOT" : "USER");
-            badgeView.setTextColor(BADGE_TEXT);
+            badgeView.setTextColor(badgeText());
             GradientDrawable g = new GradientDrawable();
             g.setColor(root ? UiConfig.OK : UiConfig.WARN);
             g.setCornerRadius(dp(5));

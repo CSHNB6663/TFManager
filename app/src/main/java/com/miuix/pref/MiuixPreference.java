@@ -14,6 +14,7 @@ import com.miuix.glassicons.MiuixGlassIcons;
 import com.miuix.icons.MiuixIcons;
 import com.miuix.ui.MiuixCard;
 import com.miuix.ui.MiuixTheme;
+import com.rootterm.fm.ThemeColors;
 
 /**
  * miuix-preference：设置项。
@@ -305,7 +306,7 @@ public final class MiuixPreference {
             TextView chev = new TextView(ctx);
             chev.setText("›");
             chev.setTextSize(18f);
-            chev.setTextColor(0xFF9AA6B8);
+            chev.setTextColor(ThemeColors.dim());
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -317,7 +318,7 @@ public final class MiuixPreference {
         private void add(View row) {
             if (rowCount > 0) {
                 View line = new View(ctx);
-                line.setBackgroundColor(0x1AFFFFFF);
+                line.setBackgroundColor(ThemeColors.outline());
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1,
                         MiuixTheme.dp(ctx, 0.7f)));

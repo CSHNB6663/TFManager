@@ -31,6 +31,47 @@ public final class MultiDownloader {
     /** 取消标志：置位后正在跑的下载会在下一个检查点抛异常中断。 */
     private static volatile boolean sCancel;
 
+    /** 全局限速（字节/秒，0 = 不限）。所有分片线程共享。 */
+    private static volatile long sRateLimit;
+    private static final AtomicLong sRateWindow = new AtomicLong(0);
+    private static final AtomicLong sRateStart = new AtomicLong(0);
+
+    /** 设下载限速，0 或负数 = 不限速。 */
+    public static void setSpeedLimit(long bytesPerSec) {
+        sRateLimit = bytesPerSec > 0 ? bytesPerSec : 0;
+        sRateWindow.set(0);
+        sRateStart.set(System.currentTimeMillis());
+    }
+
+    public static long getSpeedLimit() {
+        return sRateLimit;
+    }
+
+    /** 限流：按已下载字节数算期望耗时，超了就 sleep。各分片线程都会调。 */
+    private static void throttle(long bytesRead) {
+        long limit = sRateLimit;
+        if (limit <= 0) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long start = sRateStart.get();
+        if (now - start > 1000) {
+            sRateStart.set(now);
+            sRateWindow.set(0);
+            return;
+        }
+        long used = sRateWindow.addAndGet(bytesRead);
+        long expected = used * 1000L / limit;
+        long actual = now - start;
+        if (expected > actual) {
+            try {
+                Thread.sleep(Math.min(500, expected - actual));
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     /** 取消当前下载。 */
     public static void cancel() {
         sCancel = true;
@@ -135,6 +176,8 @@ public final class MultiDownloader {
                                             boolean resume)
             throws Exception {
         sCancel = false;
+        sRateWindow.set(0);
+        sRateStart.set(System.currentTimeMillis());
         sCookie = (cookie == null || cookie.isEmpty()) ? null : cookie;
         sReferer = (referer == null || referer.isEmpty()) ? null : referer;
         int n = Math.max(1, Math.min(threads, 16));
@@ -306,6 +349,7 @@ public final class MultiDownloader {
                         throw new Exception("已取消");
                     }
                     raf.write(buf, 0, r);
+                    throttle(r);
                     done += r;
                     if (p != null) {
                         p.onProgress(done, end - start + 1);
@@ -351,6 +395,7 @@ public final class MultiDownloader {
                         throw new Exception("已取消");
                     }
                     fo.write(buf, 0, r);
+                    throttle(r);
                     done += r;
                     long now = System.currentTimeMillis();
                     if (p != null && now - lastUi > 120) {

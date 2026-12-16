@@ -13,6 +13,7 @@ import android.widget.TextView;
 
 import com.miuix.glass.MiuixGlass;
 import com.miuix.material.MiuixMaterial;
+import com.rootterm.fm.ThemeColors;
 import com.miuix.ui.MiuixTheme;
 
 import java.util.ArrayList;
@@ -77,8 +78,9 @@ public class MiuixNavBar extends FrameLayout {
         // 浅色页面上要能看出是一颗悬浮胶囊：
         //   半透明白底 + 下缘可见的暗棱边 + 投影，否则白底白条等于隐形。
         // 不透明白：半透明时底下的页面文字会被磨砂压成一条条横线，看着很脏
-        mPill.tint(0xFFFFFFFF, 0xFFF6F7F9);
-        mPill.rim(0xB3FFFFFF, 0x33000000);
+        boolean dark = ThemeColors.isDark(c);
+        mPill.tint(dark ? 0xFF2A2E35 : 0xFFFFFFFF, dark ? 0xFF22262B : 0xFFF6F7F9);
+        mPill.rim(dark ? 0x33FFFFFF : 0xB3FFFFFF, dark ? 0x66FFFFFF : 0x33000000);
         mPill.specular(false);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
@@ -145,7 +147,7 @@ public class MiuixNavBar extends FrameLayout {
         MiuixMaterial im = mIndicator.material();
         im.tintTop = MiuixMaterial.withAlpha(indicator, 0xFF);
         im.tintBottom = MiuixMaterial.withAlpha(indicator, 0xF0);
-        im.rimLight = 0xCCFFFFFF;
+        im.rimLight = ThemeColors.isDark(getContext()) ? 0x33FFFFFF : 0xCCFFFFFF;
         im.rimDark = 0x14000000;
         mIndicator.material(im);
         styleAll();

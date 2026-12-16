@@ -14,20 +14,34 @@ import android.widget.TextView;
 /** 统一的深色配色与常用控件工厂。 */
 public final class UiConfig {
 
-    // MIUIX / HyperOS 浅色（终端页也改成白底）
-    public static final int BG = 0xFFFFFFFF;        // 终端页背景：白
-    public static final int SURFACE = 0xFFF7F8FA;   // 状态条 / 输入区
-    public static final int SURFACE_2 = 0xFFF0F1F3; // 按钮 / 输入胶囊
-    public static final int TEXT = 0xFF191919;
-    public static final int TEXT_DIM = 0xFF8A8F98;
+    // MIUIX / HyperOS 配色：由 MainActivity 启动时调用 syncTheme() 同步深色模式
+    public static int BG = 0xFFFFFFFF;        // 终端页背景：白
+    public static int SURFACE = 0xFFF7F8FA;   // 状态条 / 输入区
+    public static int SURFACE_2 = 0xFFF0F1F3; // 按钮 / 输入胶囊
+    public static int TEXT = 0xFF191919;
+    public static int TEXT_DIM = 0xFF8A8F98;
     public static int ACCENT = 0xFF3482FF;
     public static int ON_ACCENT = 0xFFFFFFFF;
-    public static final int WARN = 0xFFF0A23C;
-    public static final int ERROR = 0xFFE8481F;
-    public static final int BORDER = 0xFFEDEFF2;
-    public static final int OK = 0xFF1FA35B;
+    public static int WARN = 0xFFF0A23C;
+    public static int ERROR = 0xFFE8481F;
+    public static int BORDER = 0xFFEDEFF2;
+    public static int OK = 0xFF1FA35B;
 
     private UiConfig() {
+    }
+
+    /** 从 ThemeColors 的当前主题刷新本类可变颜色（供终端等使用）。 */
+    public static void syncTheme() {
+        BG = ThemeColors.card();
+        SURFACE = ThemeColors.surface();
+        SURFACE_2 = ThemeColors.surfaceVariant();
+        TEXT = ThemeColors.text();
+        TEXT_DIM = ThemeColors.dim();
+        ACCENT = ThemeColors.ACCENT;
+        ON_ACCENT = ThemeColors.ON_ACCENT;
+        BORDER = ThemeColors.outline();
+        OK = ThemeColors.success();
+        ERROR = ThemeColors.error();
     }
 
     /** 脚本运行兼容模式：不注入 LD_LIBRARY_PATH/TMPDIR，用系统 sh。默认开启。 */

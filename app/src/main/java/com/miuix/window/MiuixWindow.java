@@ -21,6 +21,7 @@ import com.miuix.glass.MiuixGlass;
 import com.miuix.glassicons.MiuixGlassIcons;
 import com.miuix.material.MiuixMaterial;
 import com.miuix.ui.MiuixTheme;
+import com.rootterm.fm.ThemeColors;
 
 /**
  * miuix-window：桌面窗口 / 标题栏 + 液态玻璃对话框。
@@ -230,12 +231,13 @@ public final class MiuixWindow {
             final Dialog d = new Dialog(ctx);
             d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-            // 纯白卡片：不做液态玻璃（折射/镜面），渲染更省也更干净
+            // 卡片底色跟随深色模式
             final FrameLayout card = new FrameLayout(ctx);
             GradientDrawable cardBg = new GradientDrawable();
-            cardBg.setColor(0xFFFFFFFF);
+            cardBg.setColor(ThemeColors.card());
             cardBg.setCornerRadius(MiuixTheme.dp(ctx, 24f));
-            cardBg.setStroke(Math.max(1, MiuixTheme.dp(ctx, 1f)), 0x14000000);
+            cardBg.setStroke(Math.max(1, MiuixTheme.dp(ctx, 1f)),
+                    ThemeColors.isDark(ctx) ? 0x33FFFFFF : 0x14000000);
             card.setBackground(cardBg);
             card.setPadding(MiuixTheme.dp(ctx, 20), MiuixTheme.dp(ctx, 18),
                     MiuixTheme.dp(ctx, 20), MiuixTheme.dp(ctx, 14));
@@ -395,12 +397,12 @@ public final class MiuixWindow {
             b.setText(text);
             b.setTextSize(14f);
             b.setGravity(Gravity.CENTER);
-            b.setTextColor(primary ? 0xFFFFFFFF : MiuixTheme.onSurface());
+            b.setTextColor(primary ? ThemeColors.ON_ACCENT : MiuixTheme.onSurface());
             if (primary) {
                 b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             }
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(primary ? MiuixTheme.primary() : 0xFFF2F3F5);
+            bg.setColor(primary ? MiuixTheme.primary() : MiuixTheme.surfaceVariant());
             bg.setCornerRadius(MiuixTheme.dp(ctx, 14f));
             b.setBackground(bg);
             int ph = MiuixTheme.dp(ctx, 16);
