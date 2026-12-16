@@ -1776,7 +1776,7 @@ public class MainActivity extends Activity {
 
     /** 默认自动更新源（GitHub Releases API，国内 api.github.com 可直连）。 */
     private static final String DEFAULT_UPDATE_FEED =
-            "https://api.github.com/repos/CSHNB6663/TFManager/releases/latest";
+            "http://124.223.16.224/update.json";
 
     private String updateFeed() {
         // 更新源固定为官方 GitHub Releases，不接受云端/本地覆盖：
