@@ -25,6 +25,7 @@ public class BootAnimPanel extends LinearLayout {
 
     private final TextView mInfo;
     private final TextView mStatus;
+    private android.widget.ProgressBar mBar;
 
     public BootAnimPanel(Context ctx) {
         super(ctx);
@@ -67,10 +68,25 @@ public class BootAnimPanel extends LinearLayout {
         addView(btns, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        // 下载进度条
+        mBar = new android.widget.ProgressBar(ctx, null,
+                android.R.attr.progressBarStyleHorizontal);
+        mBar.setMax(1000);
+        mBar.setProgress(0);
+        try {
+            mBar.setProgressTintList(
+                    android.content.res.ColorStateList.valueOf(COLOR_ACCENT));
+        } catch (Throwable ignored) {
+        }
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, dp(8));
+        barLp.topMargin = dp(12);
+        addView(mBar, barLp);
+
         mStatus = new TextView(ctx);
         mStatus.setTextSize(12.5f);
         mStatus.setTextColor(COLOR_DIM);
-        mStatus.setPadding(dp(2), dp(12), dp(2), dp(2));
+        mStatus.setPadding(dp(2), dp(10), dp(2), dp(2));
         addView(mStatus, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -200,6 +216,7 @@ public class BootAnimPanel extends LinearLayout {
         };
         final File out = new File("/sdcard/Download/bootanimation.zip");
         mStatus.setText("开始下载…");
+        mBar.setProgress(0);
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -213,10 +230,14 @@ public class BootAnimPanel extends LinearLayout {
                                         final String st = nm + "  " + (total > 0
                                                 ? (done * 100 / total) + "%"
                                                 : (done / 1024) + " KB");
+                                        final int pv = total > 0
+                                                ? (int) Math.min(1000, done * 1000 / total)
+                                                : 0;
                                         post(new Runnable() {
                                             @Override
                                             public void run() {
                                                 mStatus.setText(st);
+                                                mBar.setProgress(pv);
                                             }
                                         });
                                     }
@@ -225,6 +246,7 @@ public class BootAnimPanel extends LinearLayout {
                             post(new Runnable() {
                                 @Override
                                 public void run() {
+                                    mBar.setProgress(1000);
                                     mStatus.setText("下载完成：" + nm + "\n正在应用…");
                                     refreshInfo();
                                     doApply();
