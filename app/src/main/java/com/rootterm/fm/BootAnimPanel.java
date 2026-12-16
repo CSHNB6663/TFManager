@@ -122,6 +122,13 @@ public class BootAnimPanel extends LinearLayout {
         // 只能用 root shell 判断
         String t = Shell.execSync("test -f " + MOD_DIR + "/module.prop && echo Y || echo N", 6000);
         String existed = (t != null && t.contains("Y")) ? "已装" : "未装";
+        if (existed.equals("已装")) {
+            String v = Shell.execSync(
+                    "grep -m1 '^version=' " + MOD_DIR + "/module.prop 2>/dev/null", 6000);
+            if (v != null && v.contains("=")) {
+                existed = "已装 " + v.trim().substring(v.indexOf('=') + 1).trim();
+            }
+        }
         mInfo.setText("当前屏幕 " + sw + " × " + sh + "（建议用 bootanimation-" + sw + "x" + sh
                 + ".zip）\n模块状态：" + existed
                 + (z == null ? " · 没找到 zip" : " · 找到 " + z.getName()));
@@ -221,6 +228,28 @@ public class BootAnimPanel extends LinearLayout {
                 "bootanimation-2880x1800.zip"
         };
         final File out = new File("/sdcard/Download/bootanimation.zip");
+        // 本地已经有这一分辨率/同名的动画包 → 不重复下 10MB，直接拷过去用
+        for (int i = 0; i < names.length; i++) {
+            File local = new File("/sdcard/Download/" + names[i]);
+            if (local.exists() && local.length() > 500 * 1024) {
+                try {
+                    java.io.FileInputStream in = new java.io.FileInputStream(local);
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
+                    byte[] buf = new byte[65536];
+                    int r;
+                    while ((r = in.read(buf)) > 0) {
+                        fo.write(buf, 0, r);
+                    }
+                    fo.close();
+                    in.close();
+                    mBar.setProgress(1000);
+                    mStatus.setText("用本地的 " + names[i] + " · 正在应用…");
+                    doApply();
+                    return;
+                } catch (Throwable ignored) {
+                }
+            }
+        }
         mStatus.setText("开始下载…");
         mBar.setProgress(0);
         new Thread(new Runnable() {
