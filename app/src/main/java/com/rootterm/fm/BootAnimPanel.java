@@ -52,8 +52,13 @@ public class BootAnimPanel extends LinearLayout {
         LinearLayout btns = new LinearLayout(ctx);
         btns.setOrientation(HORIZONTAL);
         btns.setGravity(Gravity.CENTER_VERTICAL);
-        TextView b1 = makePill("应用开机动画", COLOR_ACCENT, 0xFFFFFFFF);
-        btns.addView(b1);
+        TextView b0 = makePill("下载适配动画", COLOR_ACCENT, 0xFFFFFFFF);
+        btns.addView(b0);
+        TextView b1 = makePill("应用开机动画", COLOR_CHIP_OFF, COLOR_CHIP_OFF_TEXT);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        lp1.leftMargin = dp(8);
+        btns.addView(b1, lp1);
         TextView b2 = makePill("恢复原版", COLOR_CHIP_OFF, COLOR_CHIP_OFF_TEXT);
         LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -69,6 +74,12 @@ public class BootAnimPanel extends LinearLayout {
         addView(mStatus, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
+        b0.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                doDownload();
+            }
+        });
         b1.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -170,6 +181,68 @@ public class BootAnimPanel extends LinearLayout {
                 });
             }
         }, "bootanim-apply").start();
+    }
+
+    private static final String DL_BASE =
+            "https://github.com/CSHNB6663/TFManager/releases/download/bootanim-v1/";
+
+    /** 按当前分辨率从 GitHub Release 下载对应的动画包（带镜像兜底），下完自动应用。 */
+    private void doDownload() {
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
+        final int sw = Math.min(w, h);
+        final int sh = Math.max(w, h);
+        final String[] names = {
+                "bootanimation-" + sw + "x" + sh + ".zip",
+                "bootanimation-1080x2400.zip",
+                "bootanimation-2880x1800.zip"
+        };
+        final File out = new File("/sdcard/Download/bootanimation.zip");
+        mStatus.setText("开始下载…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                for (int i = 0; i < names.length; i++) {
+                    final String nm = names[i];
+                    try {
+                        boolean ok = MultiDownloader.downloadWithMirrors(
+                                DL_BASE + nm, out, 4, new MultiDownloader.Progress() {
+                                    @Override
+                                    public void onProgress(long done, long total) {
+                                        final String st = nm + "  " + (total > 0
+                                                ? (done * 100 / total) + "%"
+                                                : (done / 1024) + " KB");
+                                        post(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                mStatus.setText(st);
+                                            }
+                                        });
+                                    }
+                                });
+                        if (ok) {
+                            post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    mStatus.setText("下载完成：" + nm + "\n正在应用…");
+                                    refreshInfo();
+                                    doApply();
+                                }
+                            });
+                            return;
+                        }
+                    } catch (Throwable ignored) {
+                        // 换下一个候选
+                    }
+                }
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        mStatus.setText("下载失败（网络？）—— 也可以手动把 zip 丢进 /sdcard/Download");
+                    }
+                });
+            }
+        }, "bootanim-dl").start();
     }
 
     private void doRestore() {
