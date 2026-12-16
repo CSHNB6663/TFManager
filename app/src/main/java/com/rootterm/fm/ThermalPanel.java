@@ -24,6 +24,7 @@ public class ThermalPanel extends LinearLayout {
     private static final int COLOR_CHIP_OFF_TEXT = 0xFF42474E;
 
     private final TextView mInfo;
+    private final TextView mZone;
     private final TextView mStatus;
 
     public ThermalPanel(Context ctx) {
@@ -66,6 +67,14 @@ public class ThermalPanel extends LinearLayout {
         lp3.leftMargin = dp(8);
         btns.addView(b3, lp3);
         addView(btns, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        mZone = new TextView(ctx);
+        mZone.setTextSize(13f);
+        mZone.setTextColor(COLOR_TEXT);
+        mZone.setPadding(dp(2), dp(2), dp(2), dp(2));
+        mZone.setText("系统温度 / 伪装温度 读取中…");
+        addView(mZone, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         mStatus = new TextView(ctx);
@@ -119,13 +128,17 @@ public class ThermalPanel extends LinearLayout {
                                 + "echo S=$(cat /sys/class/power_supply/battery/status 2>/dev/null); "
                                 + "echo L=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null); "
                                 + "echo E=$(ls /sys/class/thermal/thermal_zone*/emul_temp 2>/dev/null | wc -l); "
-                                + "echo D=$(grep -l disabled /sys/class/thermal/thermal_zone*/mode 2>/dev/null | wc -l)",
+                                + "echo D=$(grep -l disabled /sys/class/thermal/thermal_zone*/mode 2>/dev/null | wc -l); "
+                                + "for z in /sys/class/thermal/thermal_zone*; do "
+                                + "echo \"Z $(cat $z/type 2>/dev/null)|$(cat $z/temp 2>/dev/null)|$(cat $z/emul_temp 2>/dev/null)\"; "
+                                + "done",
                         12000);
                 final String s = out == null ? "" : out;
                 post(new Runnable() {
                     @Override
                     public void run() {
                         mInfo.setText(parseInfo(s));
+                        mZone.setText(zoneInfo(s));
                     }
                 });
             }
@@ -172,6 +185,67 @@ public class ThermalPanel extends LinearLayout {
         }
         sb.append("\n温控 zone 可伪装 ").append(field(out, "E")).append(" 个 · 已禁用 ")
                 .append(field(out, "D")).append(" 个");
+        return sb.toString();
+    }
+
+    /** 从 Z type|temp|emul 那些行里算：系统温度（最高）+ 伪装温度。 */
+    private static String zoneInfo(String out) {
+        if (out == null) {
+            return "系统温度：读不到";
+        }
+        double maxC = -9999;
+        String maxType = "";
+        java.util.HashMap<String, Integer> emul = new java.util.HashMap<String, Integer>();
+        int zones = 0;
+        for (String line : out.split("\n")) {
+            String l = line.trim();
+            if (!l.startsWith("Z ")) {
+                continue;
+            }
+            String[] p = l.substring(2).trim().split("\\|", -1);
+            if (p.length < 3) {
+                continue;
+            }
+            try {
+                long t = Long.parseLong(p[1].trim());
+                if (t > -100000) {           // 有些 sensor 读 -273000（无效）
+                    double c = t / 1000.0;
+                    zones++;
+                    if (c > maxC) {
+                        maxC = c;
+                        maxType = p[0].trim();
+                    }
+                }
+                long e = Long.parseLong(p[2].trim());
+                if (e > 0) {
+                    String k = String.format(java.util.Locale.US, "%.1f", e / 1000.0);
+                    Integer n = emul.get(k);
+                    emul.put(k, n == null ? 1 : n + 1);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("系统温度：");
+        if (maxC > -9000) {
+            sb.append(String.format(java.util.Locale.US, "最高 %.1f°C（%s）", maxC, maxType))
+                    .append(" · ").append(zones).append(" 个 sensor");
+        } else {
+            sb.append("读不到");
+        }
+        sb.append("\n伪装温度：");
+        if (emul.isEmpty()) {
+            sb.append("未设置");
+        } else {
+            boolean first = true;
+            for (java.util.Map.Entry<String, Integer> en : emul.entrySet()) {
+                if (!first) {
+                    sb.append(" / ");
+                }
+                first = false;
+                sb.append(en.getKey()).append("°C × ").append(en.getValue());
+            }
+        }
         return sb.toString();
     }
 
