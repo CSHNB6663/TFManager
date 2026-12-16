@@ -76,7 +76,8 @@ public class MiuixNavBar extends FrameLayout {
         mPill.paddingDp(12, 8, 12, 8);
         // 浅色页面上要能看出是一颗悬浮胶囊：
         //   半透明白底 + 下缘可见的暗棱边 + 投影，否则白底白条等于隐形。
-        mPill.tint(0xF2FFFFFF, 0xE0FFFFFF);
+        // 不透明白：半透明时底下的页面文字会被磨砂压成一条条横线，看着很脏
+        mPill.tint(0xFFFFFFFF, 0xFFF6F7F9);
         mPill.rim(0xB3FFFFFF, 0x33000000);
         mPill.specular(false);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
