@@ -366,13 +366,16 @@ public class DownloaderPanel extends LinearLayout {
         mLastBytes = 0;
         mLastTime = System.currentTimeMillis();
         mStartTime = mLastTime;
-        final boolean resuming = new File(out.getAbsolutePath() + ".tfdl").exists();
+        // FUSE 可见性坑：app 进程用 Java File 判断 /sdcard 的 .tfdl 会漏（shell root 能看到）
+        // → 续传判断与幽灵条目清理都走 shell
+        final String outPath = out.getAbsolutePath();
+        final String shellRes = Shell.execSync(
+                "test -f " + Shell.quote(outPath + ".tfdl") + " && echo Y || echo N", 6000);
+        final boolean resuming = shellRes != null && shellRes.contains("Y");
         if (!resuming) {
-            // FUSE 里可能留个「幽灵条目」（之前用 root 删过同一个名字）→ 建文件会 EEXIST，先删一次
-            try {
-                out.delete();
-            } catch (Throwable ignored) {
-            }
+            // 幽灵条目：root 删过同名文件后 app 仍看到它 → 用 shell rm 清掉（app 自己的 delete 无效）
+            Shell.execSync("rm -f " + Shell.quote(outPath) + " " + Shell.quote(outPath + ".tfdl"),
+                    8000);
         }
         setStatus(resuming ? "接着上次没下完的部分继续…" : ("连接中…  " + mThreads + " 线程"));
         mPath.setText("保存到 " + out.getAbsolutePath());
@@ -400,12 +403,23 @@ public class DownloaderPanel extends LinearLayout {
                     } catch (Throwable e1) {
                         String m1 = String.valueOf(e1.getMessage());
                         if (m1.contains("EEXIST")) {
-                            // 幽灵条目：删掉再用同名试一次
-                            try {
-                                out.delete();
-                            } catch (Throwable ignored) {
-                            }
-                            ok = MultiDownloader.downloadAny(url, out, mThreads, null);
+                            // 幽灵条目：shell rm 后再用同名试一次（带进度回调）
+                            Shell.execSync("rm -f " + Shell.quote(outPath) + " "
+                                    + Shell.quote(outPath + ".tfdl"), 8000);
+                            ok = MultiDownloader.downloadAny(url, out, mThreads,
+                                    new MultiDownloader.Progress() {
+                                        @Override
+                                        public void onProgress(long done, long total) {
+                                            final long d = done;
+                                            final long t = total;
+                                            mHandler.post(new Runnable() {
+                                                @Override
+                                                public void run() {
+                                                    showProgress(d, t);
+                                                }
+                                            });
+                                        }
+                                    });
                         } else {
                             throw e1;
                         }
