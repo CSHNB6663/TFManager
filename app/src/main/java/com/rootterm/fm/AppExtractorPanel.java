@@ -233,7 +233,7 @@ public class AppExtractorPanel extends LinearLayout {
                     saveIcon(app);
                 } else if (which == 2) {
                     extractApk(app);
-                } else {
+                } else if (which == 3) {
                     promptRepack(app);
                 }
             }
@@ -253,7 +253,7 @@ public class AppExtractorPanel extends LinearLayout {
         }
     }
 
-    /** 云端改包：把本应用 APK + 目标图标/包名传给服务器，改好后下载安装。 */
+    /** 本地改包：读本应用 APK，patch 成目标包名+目标图标+目标名，签名后调起安装。 */
     private void promptRepack(final App app) {
         final EditText et = new EditText(getContext());
         et.setSingleLine(true);
@@ -262,12 +262,14 @@ public class AppExtractorPanel extends LinearLayout {
         et.setTextSize(14f);
         et.setPadding(dp(14), dp(10), dp(14), dp(10));
         new android.app.AlertDialog.Builder(getContext())
-                .setTitle("用「" + app.label + "」的图标和包名伪装本应用")
-                .setMessage("会用本应用（TF管理终端）的程序 + 上面填的包名 + "
-                        + app.label + " 的图标，生成新 APK。\n"
-                        + "改包名后是独立新应用，原应用仍保留；签名会变，不能覆盖安装。")
+                .setTitle("伪装成「" + app.label + "」")
+                .setMessage("本应用 APK 会离线改包：\n"
+                        + "· 包名改成上面填的新包名\n"
+                        + "· 应用名与图标换成「" + app.label + "」\n"
+                        + "· 离线签名（不联网、不依赖服务器）\n\n"
+                        + "生成的是独立新应用，原应用保留。")
                 .setView(et)
-                .setPositiveButton("开始改包", new android.content.DialogInterface.OnClickListener() {
+                .setPositiveButton("本地改包", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int w) {
                         String pkg = et.getText().toString().trim();
                         if (pkg.length() == 0 || !pkg.contains(".")) {
@@ -282,56 +284,60 @@ public class AppExtractorPanel extends LinearLayout {
     }
 
     private void doRepack(final App app, final String pkg) {
-        postToast("正在上传并改包（约 30 秒）…");
+        postToast("本地改包中…");
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    // 1) 本应用自己的 APK
-                    String selfApk = getContext().getApplicationInfo().sourceDir;
-                    byte[] apkBytes = readBytes(new File(selfApk));
-                    // 2) 目标图标
+                    // 目标图标：PNG 存临时文件
                     byte[] iconBytes = drawableBytes(app.icon);
-
-                    String boundary = "----tf" + System.currentTimeMillis();
-                    ByteArrayOutputStream bo = new ByteArrayOutputStream();
-                    DataOutputStream ds = new DataOutputStream(bo);
-                    addPart(ds, boundary, "pkg", null, pkg.getBytes("UTF-8"));
-                    addPart(ds, boundary, "apk", "self.apk", apkBytes);
+                    File iconFile = null;
                     if (iconBytes != null) {
-                        addPart(ds, boundary, "icon", "icon.png", iconBytes);
+                        iconFile = new File(getContext().getCacheDir(), "repack_icon.png");
+                        FileOutputStream fo = new FileOutputStream(iconFile);
+                        fo.write(iconBytes);
+                        fo.close();
                     }
-                    ds.writeBytes("--" + boundary + "--\r\n");
-                    ds.flush();
-                    byte[] body = bo.toByteArray();
 
-                    HttpURLConnection conn = (HttpURLConnection) new URL(
-                            "http://124.223.16.224/api/repack").openConnection();
-                    conn.setRequestMethod("POST");
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(300000);
-                    conn.setDoOutput(true);
-                    conn.setRequestProperty("Content-Type",
-                            "multipart/form-data; boundary=" + boundary);
-                    conn.setRequestProperty("Content-Length", String.valueOf(body.length));
-                    OutputStream os = conn.getOutputStream();
-                    os.write(body);
-                    os.close();
-                    int code = conn.getResponseCode();
-                    InputStream is = code < 400 ? conn.getInputStream() : conn.getErrorStream();
-                    String resp = new String(readBytes(is), "UTF-8").trim();
-                    conn.disconnect();
-                    if (code != 200 || !resp.startsWith("/repack/")) {
-                        postToast("改包失败：" + resp);
+                    // 本应用 APK
+                    String selfApk = getContext().getApplicationInfo().sourceDir;
+
+                    String[] id = com.rootterm.fm.repack.LocalRepack.currentIdentity(getContext());
+                    File out = new File(getContext().getExternalFilesDir(null),
+                            "repacked-" + pkg + ".apk");
+
+                    com.rootterm.fm.repack.LocalRepack.Result r =
+                            com.rootterm.fm.repack.LocalRepack.repack(
+                                    getContext(),
+                                    new File(selfApk),
+                                    id[0],      // 旧包名
+                                    pkg,        // 新包名
+                                    id[1],      // 旧应用名
+                                    app.label,  // 新应用名
+                                    out);
+                    if (!r.ok) {
+                        postToast("改包失败：" + r.error);
                         return;
                     }
-                    final String rel = resp;
-                    postToast("改包成功，正在下载安装…");
-                    installRepacked(rel);
+                    postToast("改包成功，正在调起安装…");
+                    installRepackedLocal(r.apk);
                 } catch (Throwable t) {
                     postToast("改包出错：" + t.getMessage());
                 }
             }
         }, "extractor-repack").start();
+    }
+
+    /** 本地改包产物直接调起安装器（content URI 授权）。 */
+    private void installRepackedLocal(File apkFile) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(ApkProvider.uriFor(apkFile),
+                    "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+        } catch (Throwable t) {
+            postToast("调起安装失败：" + t.getMessage());
+        }
     }
 
     private void installRepacked(String rel) {
