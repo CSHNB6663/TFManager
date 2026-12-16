@@ -3334,11 +3334,15 @@ public class MainActivity extends Activity {
             }
         }
 
-        // 底部按钮行
+        // 底部按钮：第一行 恢复最近 / 清空回收站 / 关闭，第二行 停用回收站
+        LinearLayout footWrap = new LinearLayout(this);
+        footWrap.setOrientation(LinearLayout.VERTICAL);
+        footWrap.setPadding(0, dp(10), 0, 0);
+
         LinearLayout foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.HORIZONTAL);
         foot.setGravity(Gravity.CENTER_VERTICAL);
-        foot.setPadding(0, dp(10), 0, 0);
+        footWrap.addView(foot);
 
         TextView restoreRecent = UiConfig.text(this, "恢复最近", 13.5f, 0xFF3482FF);
         restoreRecent.setBackground(roundPill(0xFFEAF1FF, 14));
@@ -3419,7 +3423,16 @@ public class MainActivity extends Activity {
                         : "已启用回收站");
             }
         });
-        foot.addView(trashToggle, tlp);
+        // 「停用回收站」单独放第二行（三个按钮并排会把「关闭」挤出屏幕）
+        LinearLayout foot2 = new LinearLayout(this);
+        foot2.setOrientation(LinearLayout.HORIZONTAL);
+        foot2.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams f2lp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        f2lp.topMargin = dp(8);
+        foot2.addView(trashToggle, tlp);
+        footWrap.addView(foot2, f2lp);
 
         View sp = new View(this);
         foot.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -3434,7 +3447,7 @@ public class MainActivity extends Activity {
             }
         });
         foot.addView(close);
-        card.addView(foot);
+        card.addView(footWrap);
 
         d.setContentView(card);
         Window w = d.getWindow();
