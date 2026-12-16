@@ -2226,7 +2226,9 @@ public class FileBrowserPanel extends LinearLayout {
         if (isArchive(e)) {
             items.add("解压");
         }
-        items.add("移入回收站");
+        if (TrashBin.enabled(getContext())) {
+            items.add("移入回收站");
+        }
         items.add("分享");
         items.add("删除");
         final String[] arr = items.toArray(new String[0]);
@@ -2276,7 +2278,9 @@ public class FileBrowserPanel extends LinearLayout {
         if (isArchive(e)) {
             items.add("解压");
         }
-        items.add("移入回收站");
+        if (TrashBin.enabled(getContext())) {
+            items.add("移入回收站");
+        }
         items.add("删除");
         items.add("chmod");
         items.add("属性");

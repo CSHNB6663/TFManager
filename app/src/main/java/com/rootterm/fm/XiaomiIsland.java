@@ -95,6 +95,16 @@ public final class XiaomiIsland {
             } catch (Throwable ignored) {
             }
 
+            // 标准 Live Updates（Android 16+）：有 setRequestPromotedOngoing 就直接调
+            //  —— ColorOS 16 / 一加等跟 AOSP 的机器走的就是这一套
+            try {
+                java.lang.reflect.Method m = Notification.Builder.class
+                        .getMethod("setRequestPromotedOngoing", boolean.class);
+                m.invoke(b, Boolean.TRUE);
+            } catch (Throwable ignored) {
+            }
+
+            // 小米专属的超级岛 extras（miui.focus.param / pics）
             b.addExtras(extrasFor(ctx, title, content));
 
             // 记录系统的「实时动态」授权状态，便于排查
@@ -102,7 +112,16 @@ public final class XiaomiIsland {
                 java.lang.reflect.Method m = NotificationManager.class
                         .getMethod("canPostPromotedNotifications");
                 Object ok = m.invoke(nm);
-                AppLog.log("ISLAND", "canPostPromotedNotifications=" + ok);
+                String prom = "";
+                try {
+                    Notification nn = b.build();
+                    java.lang.reflect.Method hm = Notification.class
+                            .getMethod("hasPromotableCharacteristics");
+                    prom = " promotable=" + hm.invoke(nn);
+                } catch (Throwable ignored) {
+                }
+                AppLog.log("ISLAND", "rom=" + romName() + " canPostPromotedNotifications="
+                        + ok + prom);
             } catch (Throwable ignored) {
             }
 
@@ -131,6 +150,35 @@ public final class XiaomiIsland {
             Notification.Builder.class.getMethod("setStyle", Notification.Style.class)
                     .invoke(b, ps);
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 当前 ROM：xiaomi / coloros / other。 */
+    static String romName() {
+        try {
+            String miui = prop("ro.miui.ui.version.name");
+            String mi = prop("ro.mi.os.version.name");
+            if (miui.length() > 0 || mi.length() > 0) {
+                return "xiaomi";
+            }
+            String oplus = prop("ro.build.version.oplusrom");
+            String oppo = prop("ro.build.version.opporom");
+            String realme = prop("ro.build.version.realmeui");
+            if (oplus.length() > 0 || oppo.length() > 0 || realme.length() > 0) {
+                return "coloros";
+            }
+        } catch (Throwable ignored) {
+        }
+        return "other";
+    }
+
+    private static String prop(String key) {
+        try {
+            Class<?> c = Class.forName("android.os.SystemProperties");
+            Object v = c.getMethod("get", String.class).invoke(null, key);
+            return v == null ? "" : String.valueOf(v);
+        } catch (Throwable t) {
+            return "";
         }
     }
 

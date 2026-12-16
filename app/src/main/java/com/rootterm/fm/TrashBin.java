@@ -21,6 +21,34 @@ public final class TrashBin {
     private TrashBin() {
     }
 
+    // ------------------------------------------------------------ 开关（停用回收站）
+
+    private static final String PREF = "trash";
+
+    /** 回收站是否启用；关掉后删除不再进回收站。 */
+    public static boolean enabled(android.content.Context c) {
+        if (c == null) {
+            return true;
+        }
+        try {
+            return c.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .getBoolean("enabled", true);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public static void setEnabled(android.content.Context c, boolean on) {
+        if (c == null) {
+            return;
+        }
+        try {
+            c.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("enabled", on).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
     /**
      * 把 path（文件或目录）移入回收站。
      *

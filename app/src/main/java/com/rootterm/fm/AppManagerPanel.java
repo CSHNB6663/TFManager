@@ -70,6 +70,9 @@ public class AppManagerPanel extends LinearLayout {
 
     /** 备份模式：行前带勾选框，底部「全选 / 备份选中」。 */
     private final boolean mBackupMode;
+    /** 冻结模式：行前带勾选框，底部「全选 / 冻结所选 / 解冻所选」。 */
+    private final boolean mFreezeMode;
+    private TextView mBtnFreeze;
     private final HashSet<String> mChecked = new HashSet<String>();
     private TextView mBtnAll;
     private TextView mBtnBackup;
@@ -197,16 +200,22 @@ public class AppManagerPanel extends LinearLayout {
     }
 
     public AppManagerPanel(Context ctx) {
-        this(ctx, false);
+        this(ctx, false, false);
     }
 
     /**
      * @param backupMode true = 备份模式（勾选应用 → 备份选中），false = 管理模式
      */
     public AppManagerPanel(Context ctx, boolean backupMode) {
+        this(ctx, backupMode, false);
+    }
+
+    /** @param freezeMode true = 冻结模式（勾选 → 冻结 / 解冻） */
+    public AppManagerPanel(Context ctx, boolean backupMode, boolean freezeMode) {
         super(ctx);
         mCtx = ctx;
         mBackupMode = backupMode;
+        mFreezeMode = freezeMode;
         mPm = ctx.getPackageManager();
 
         setOrientation(LinearLayout.VERTICAL);
@@ -258,7 +267,7 @@ public class AppManagerPanel extends LinearLayout {
         clp.leftMargin = dp(10);
         bar.addView(mCountText, clp);
 
-        if (!backupMode) {
+        if (!backupMode && !freezeMode) {
             TextView apkBtn = makePill("APK 备份", 0xFFEAF1FF, C_ACCENT);
             apkBtn.setOnClickListener(new OnClickListener() {
                 @Override
@@ -299,6 +308,48 @@ public class AppManagerPanel extends LinearLayout {
             bp.leftMargin = dp(8);
             bar.addView(mBtnBackup, bp);
         }
+        if (freezeMode) {
+            mBtnAll = makePill("全选", 0xFFF1F3F5, C_TEXT);
+            mBtnAll.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean allChecked = mChecked.size() >= mVisible.size();
+                    mChecked.clear();
+                    if (!allChecked) {
+                        for (AppInfo a : mVisible) {
+                            mChecked.add(a.pkg);
+                        }
+                    }
+                    updateBackupBar();
+                    mAdapter.notifyDataSetChanged();
+                }
+            });
+            bar.addView(mBtnAll);
+
+            mBtnBackup = makePill("冻结所选", C_ACCENT, 0xFFFFFFFF);
+            mBtnBackup.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    doFreezeChecked(true);
+                }
+            });
+            LinearLayout.LayoutParams fbp = new LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            fbp.leftMargin = dp(8);
+            bar.addView(mBtnBackup, fbp);
+
+            mBtnFreeze = makePill("解冻所选", 0xFFEAF1FF, C_ACCENT);
+            mBtnFreeze.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    doFreezeChecked(false);
+                }
+            });
+            LinearLayout.LayoutParams ffp = new LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            ffp.leftMargin = dp(6);
+            bar.addView(mBtnFreeze, ffp);
+        }
         addView(bar, blp);
 
         // ---- 列表 ----
@@ -337,7 +388,7 @@ public class AppManagerPanel extends LinearLayout {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(2), dp(8), dp(2), dp(8));
 
-                if (mBackupMode) {
+                if (mBackupMode || mFreezeMode) {
                     final TextView box = new TextView(mCtx);
                     boolean on = mChecked.contains(info.pkg);
                     box.setText(on ? "☑" : "☐");
@@ -368,7 +419,7 @@ public class AppManagerPanel extends LinearLayout {
                         LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
                 TextView pkg = new TextView(mCtx);
-                pkg.setText(info.pkg);
+                pkg.setText(info.enabled ? info.pkg : info.pkg + "  · 已冻结");
                 pkg.setSingleLine(true);
                 pkg.setEllipsize(TextUtils.TruncateAt.END);
                 pkg.setTextSize(11.5f);
@@ -378,7 +429,7 @@ public class AppManagerPanel extends LinearLayout {
 
                 row.addView(mid, midLp);
 
-                if (mBackupMode) {
+                if (mBackupMode || mFreezeMode) {
                     row.setClickable(true);
                     row.setOnClickListener(new OnClickListener() {
                         @Override
@@ -503,7 +554,7 @@ public class AppManagerPanel extends LinearLayout {
 
     /** 备份模式底部状态更新：全选按钮文字 + 计数 + 备份按钮可用性。 */
     private void updateBackupBar() {
-        if (!mBackupMode) {
+        if (!mBackupMode && !mFreezeMode) {
             return;
         }
         int n = mChecked.size();
@@ -511,9 +562,69 @@ public class AppManagerPanel extends LinearLayout {
             mBtnAll.setText(n >= mVisible.size() && mVisible.size() > 0 ? "取消全选" : "全选");
         }
         if (mBtnBackup != null) {
-            mBtnBackup.setText(n > 0 ? "备份选中 (" + n + ")" : "备份选中");
+            if (mFreezeMode) {
+                mBtnBackup.setText(n > 0 ? "冻结所选 (" + n + ")" : "冻结所选");
+            } else {
+                mBtnBackup.setText(n > 0 ? "备份选中 (" + n + ")" : "备份选中");
+            }
             mBtnBackup.setAlpha(n > 0 ? 1f : 0.45f);
         }
+        if (mBtnFreeze != null) {
+            mBtnFreeze.setAlpha(n > 0 ? 1f : 0.45f);
+        }
+    }
+
+    /** 冻结 / 解冻勾选的应用（pm disable-user / pm enable）。 */
+    private void doFreezeChecked(final boolean freeze) {
+        if (mChecked.isEmpty()) {
+            toast("请先勾选应用");
+            return;
+        }
+        final List<String> pkgs = new ArrayList<String>(mChecked);
+        toast(freeze ? "正在冻结 " + pkgs.size() + " 个应用…" : "正在解冻 " + pkgs.size() + " 个应用…");
+        try {
+            XiaomiIsland.show(mCtx, "apk", freeze ? "冻结应用中…" : "解冻应用中…",
+                    pkgs.size() + " 个");
+        } catch (Throwable ignored) {
+        }
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int ok = 0;
+                for (int i = 0; i < pkgs.size(); i++) {
+                    String p = pkgs.get(i);
+                    String cmd = freeze
+                            ? "pm disable-user --user 0 " + Shell.quote(p)
+                            : "pm enable " + Shell.quote(p);
+                    try {
+                        String out = Shell.execSync(cmd, 30000);
+                        if (out != null && out.contains("new state")) {
+                            ok++;
+                        } else {
+                            AppLog.log("APPMGR", "冻结失败: " + p + " → " + out);
+                        }
+                    } catch (Throwable e) {
+                        AppLog.log("APPMGR", "冻结异常: " + p, e);
+                    }
+                }
+                final int n = ok;
+                mHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast((freeze ? "已冻结 " : "已解冻 ") + n + "/" + pkgs.size());
+                        mChecked.clear();
+                        updateBackupBar();
+                        loadApps();
+                        try {
+                            XiaomiIsland.hide(mCtx, "apk");
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+        }, "appmgr-freeze");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** 备份选中的 APK 到下载目录。 */

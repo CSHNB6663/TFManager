@@ -1246,6 +1246,15 @@ public class MainActivity extends Activity {
                     }
                 }));
         toolsBox.addView(lightLine());
+        toolsBox.addView(makeActionRow("ic_file_config", "应用冻结",
+                "勾选应用 → 冻结 / 解冻（pm disable-user）", new Runnable() {
+                    @Override
+                    public void run() {
+                        openPanel(new AppManagerPanel(MainActivity.this, false, true),
+                                "应用冻结");
+                    }
+                }));
+        toolsBox.addView(lightLine());
         toolsBox.addView(makeActionRow("ic_file_dir", "存储分析",
                 "大文件排行 / 重复文件 / 空目录清理", new Runnable() {
                     @Override
@@ -2432,6 +2441,14 @@ public class MainActivity extends Activity {
                         showLanServerDialog();
                     }
                 });
+        tools.iconClickRow(resId("ic_file_config"), C_ACCENT,
+                "应用冻结", "勾选应用 → 冻结 / 解冻", "", new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        openPanel(new AppManagerPanel(MainActivity.this, false, true),
+                                "应用冻结");
+                    }
+                });
         tools.iconClickRow(resId("ic_file_dir"), C_ACCENT,
                 "存储分析", "大文件排行 / 重复文件 / 空目录清理", "", new MiuixPreference.OnClick() {
                     @Override
@@ -3217,8 +3234,9 @@ public class MainActivity extends Activity {
 
         if (count == 0) {
             // 空态：居中的小提示，而不是一大块空白
-            TextView empty = UiConfig.text(this,
-                    "回收站是空的\n删除文件时选「移入回收站」即可在此恢复",
+            TextView empty = UiConfig.text(this, TrashBin.enabled(this)
+                            ? "回收站是空的\n删除文件时选「移入回收站」即可在此恢复"
+                            : "回收站已停用（删除直接生效）\n点下方「启用回收站」可重新开启",
                     13f, 0xFF9AA0A6);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(0, dp(36), dp(0), dp(36));
@@ -3380,6 +3398,28 @@ public class MainActivity extends Activity {
             }
         });
         foot.addView(clear);
+
+        // 停用 / 启用回收站（关闭后删除不再进回收站）
+        final boolean trashOn = TrashBin.enabled(this);
+        TextView trashToggle = UiConfig.text(this,
+                trashOn ? "停用回收站" : "启用回收站", 13.5f, 0xFF3482FF);
+        trashToggle.setBackground(roundPill(0xFFEAF1FF, 14));
+        trashToggle.setPadding(dp(14), dp(8), dp(14), dp(8));
+        trashToggle.setClickable(true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = dp(8);
+        trashToggle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+                TrashBin.setEnabled(MainActivity.this, !trashOn);
+                toast(trashOn ? "已停用回收站：删除不再进回收站"
+                        : "已启用回收站");
+            }
+        });
+        foot.addView(trashToggle, tlp);
 
         View sp = new View(this);
         foot.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
