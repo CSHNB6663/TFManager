@@ -79,7 +79,7 @@ public class MiuixNavBar extends FrameLayout {
         mPill.rim(0xB3FFFFFF, 0x33000000);
         mPill.specular(false);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         addView(mPill, plp);
 
         mInner = new FrameLayout(c);
@@ -254,6 +254,56 @@ public class MiuixNavBar extends FrameLayout {
         b.setBackground(g);
         b.setVisibility(View.VISIBLE);
         return this;
+    }
+
+    /** 圆球模式（目录管理页左下那个小球）：只留当前项的图标，其他项与文字隐藏。 */
+    private boolean mOrbMode;
+
+    public void setOrbMode(boolean on) {
+        if (mOrbMode == on) {
+            return;
+        }
+        mOrbMode = on;
+        int hpad = MiuixTheme.dp(getContext(), 15);
+        int vpad = MiuixTheme.dp(getContext(), 9);
+        for (int i = 0; i < mItems.size(); i++) {
+            Item it = mItems.get(i);
+            boolean sel = (i == mSelected);
+            if (it.view == null) {
+                continue;
+            }
+            it.view.setVisibility(on ? (sel ? View.VISIBLE : View.GONE) : View.VISIBLE);
+            if (it.label != null) {
+                it.label.setVisibility(on ? View.GONE : View.VISIBLE);
+            }
+            if (on) {
+                it.view.setPadding(0, 0, 0, 0);
+                it.view.setMinimumWidth(0);
+            } else {
+                it.view.setPadding(hpad, vpad, hpad, vpad);
+                it.view.setMinimumWidth(MiuixTheme.dp(getContext(), 72));
+            }
+        }
+        if (mPill != null) {
+            if (on) {
+                mPill.paddingDp(8, 8, 8, 8);
+            } else {
+                mPill.paddingDp(12, 8, 12, 8);
+            }
+        }
+        if (on) {
+            mIndicator.setVisibility(View.GONE);
+        } else {
+            mIndicator.setVisibility(View.VISIBLE);
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    styleAll();
+                    moveIndicator(false);
+                }
+            });
+        }
+        requestLayout();
     }
 
     /** 选中某项。 */

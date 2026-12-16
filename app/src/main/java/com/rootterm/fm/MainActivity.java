@@ -654,6 +654,9 @@ public class MainActivity extends Activity {
         if (mNavPill == null) {
             return;
         }
+        if (mMiuixNav != null) {
+            mMiuixNav.setOrbMode(true);
+        }
         if (!mNavSnapshotValid) {
             snapshotNavPill();
         }
@@ -713,6 +716,9 @@ public class MainActivity extends Activity {
     private void expandNavPill() {
         if (mNavPill == null) {
             return;
+        }
+        if (mMiuixNav != null) {
+            mMiuixNav.setOrbMode(false);
         }
         if (!mNavSnapshotValid) {
             snapshotNavPill();
