@@ -195,6 +195,7 @@ public class BootAnimPanel extends LinearLayout {
         final String[] names = {
                 "bootanimation-" + sw + "x" + sh + ".zip",
                 "bootanimation-1080x2400.zip",
+                "bootanimation-1800x2880.zip",
                 "bootanimation-2880x1800.zip"
         };
         final File out = new File("/sdcard/Download/bootanimation.zip");
