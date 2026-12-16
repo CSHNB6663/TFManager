@@ -79,7 +79,11 @@ public final class XiaomiIsland {
                     .setOnlyAlertOnce(true)
                     .setShowWhen(false)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
-                    .setCategory(Notification.CATEGORY_SERVICE);
+                    .setColor(0xFF3482FF)
+                    // ColorOS / AOSP 的 Live Updates 用 category 区分「进度」和「状态」
+                    .setCategory(progress >= 0
+                            ? Notification.CATEGORY_PROGRESS
+                            : Notification.CATEGORY_STATUS);
 
             if (progress >= 0) {
                 b.setProgress(100, progress, false);
