@@ -2707,14 +2707,28 @@ public class FileBrowserPanel extends LinearLayout {
             return;
         }
         try {
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("*/*");
-            i.putExtra(Intent.EXTRA_STREAM, Uri.parse("file://" + e.path));
-            i.putExtra(Intent.EXTRA_TEXT, e.path);
+            final java.io.File f = new java.io.File(e.path);
+            if (f.isDirectory()) {
+                toast("目录不能直接分享（可先压缩成 zip）");
+                return;
+            }
+            if (!f.exists()) {
+                toast("文件不存在");
+                return;
+            }
+            // Android 7+ 不能分享 file://，要走我们自己的 ContentProvider
+            final Uri u = ShareProvider.uriFor(f);
+            final Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType(ShareProvider.mimeOf(f.getName()));
+            i.putExtra(Intent.EXTRA_STREAM, u);
+            i.setClipData(android.content.ClipData.newRawUri(f.getName(), u));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             act.startActivity(Intent.createChooser(i, "分享 " + e.name));
+            AppLog.log("SHARE", "分享 " + e.path + " → " + u);
         } catch (Throwable t) {
+            AppLog.log("SHARE", "分享失败: " + e.path, t);
             copyPath(e.path);
-            toastLong("分享失败（未配置 FileProvider），已复制路径");
+            toastLong("分享失败，已复制路径");
         }
     }
 

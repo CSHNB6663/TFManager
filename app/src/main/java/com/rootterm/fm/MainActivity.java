@@ -2368,6 +2368,14 @@ public class MainActivity extends Activity {
                         }
                     }
                 });
+        status.clickRow("实时活动 / 流体云权限",
+                "去系统通知设置里打开「实时动态」/「流体云」", "",
+                new MiuixPreference.OnClick() {
+                    @Override
+                    public void onClick(View v) {
+                        openNotificationSettings();
+                    }
+                });
         page.addView(status.build());
 
 
@@ -3006,6 +3014,24 @@ public class MainActivity extends Activity {
     }
 
     /** 存储分析面板：大文件排行 / 重复文件 / 空目录清理。 */
+    /** 打开系统的「本应用通知设置」页（小米的「实时动态」/ ColorOS 的「流体云」开关在这里）。 */
+    private void openNotificationSettings() {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Throwable t2) {
+                toast("打不开系统通知设置，请手动去 设置 → 通知 → TF管理终端");
+            }
+        }
+    }
+
     private void showStoragePanel() {
         StoragePanel sp = new StoragePanel(this, new StoragePanel.Listener() {
             @Override

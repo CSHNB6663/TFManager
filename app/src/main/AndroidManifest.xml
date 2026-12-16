@@ -100,6 +100,12 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="com.rootterm.fm.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <receiver
             android:name=".PlaybackReceiver"
             android:exported="false" />
