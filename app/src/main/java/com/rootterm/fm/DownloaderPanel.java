@@ -374,7 +374,9 @@ public class DownloaderPanel extends LinearLayout {
             }
             for (int k = 1; k < 1000; k++) {
                 File t = new File(dir, base + "-" + k + ext);
-                if (!t.exists()) {
+                // 空位直接用；没下完的（有 .tfdl 记录）也拿回来接着下
+                if (!t.exists()
+                        || new File(t.getAbsolutePath() + ".tfdl").exists()) {
                     return t;
                 }
             }

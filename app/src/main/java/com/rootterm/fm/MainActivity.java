@@ -1596,6 +1596,24 @@ public class MainActivity extends Activity {
         return s != null && !s.isEmpty() && !"-".equals(s);
     }
 
+    /** df 的数值像不像尺寸（"106G" / "1.2T"），挡掉表头里的 "Size"。 */
+    private static boolean looksLikeSize(String s) {
+        return s != null && s.matches("[0-9]+([.,][0-9]+)?[KMGTP]?");
+    }
+
+    private static String fmtBytes(long b) {
+        if (b >= (1L << 40)) {
+            return String.format(java.util.Locale.US, "%.1fT", b / (double) (1L << 40));
+        }
+        if (b >= (1L << 30)) {
+            return String.format(java.util.Locale.US, "%.0fG", b / (double) (1L << 30));
+        }
+        if (b >= (1L << 20)) {
+            return String.format(java.util.Locale.US, "%.0fM", b / (double) (1L << 20));
+        }
+        return (b / 1024) + "K";
+    }
+
     /** 后台读取：内核版本 / 总存储 / 运行内存。 */
     private void loadDeviceInfo() {
         new Thread(new Runnable() {
@@ -1613,9 +1631,24 @@ public class MainActivity extends Activity {
                             mHomeKernel.setText(kernel.split("\n")[0]);
                         }
                         String[] cols = df == null ? new String[0] : df.trim().split("\\s+");
-                        if (mHomeStore != null && cols.length >= 4) {
-                            String total = cols[1];
-                            String avail = cols[3];
+                        String total = null;
+                        String avail = null;
+                        if (cols.length >= 4 && looksLikeSize(cols[1]) && looksLikeSize(cols[3])) {
+                            total = cols[1];
+                            avail = cols[3];
+                        }
+                        if (total == null) {
+                            // df 解析不出来（比如没 root 时 df 只打表头）→ 直接用 StatFs
+                            try {
+                                android.os.StatFs sf = new android.os.StatFs(
+                                        android.os.Environment.getExternalStorageDirectory()
+                                                .getAbsolutePath());
+                                total = fmtBytes(sf.getTotalBytes());
+                                avail = fmtBytes(sf.getAvailableBytes());
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        if (mHomeStore != null && total != null) {
                             mHomeStore.setText(total);
                             if (mHomeStoreSub != null) {
                                 mHomeStoreSub.setText("总存储 · 可用 " + avail);
