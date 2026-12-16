@@ -1596,6 +1596,10 @@ public class FileBrowserPanel extends LinearLayout {
         if (o.contains("INSTALL_FAILED_INVALID_APK")) {
             return "文件本身不是有效 APK，或已损坏。";
         }
+        if (o.contains("AVC: DENIED") || o.contains("U:OBJECT_R:FUSE:S0")) {
+            return "pm install 由 system_server 执行，SELinux 不让它读 /storage（fuse）路径。\n"
+                    + "本版本已自动先复制到 /data/local/tmp 再装，若还报这个错请检查 /data/local/tmp 权限。";
+        }
         return "";
     }
 
@@ -1659,13 +1663,16 @@ public class FileBrowserPanel extends LinearLayout {
                 if (Shell.isRoot()) {
                     StringBuilder out = new StringBuilder();
                     String path = e.path;
-                    if (!e.name.toLowerCase(Locale.US).endsWith(".apk")) {
-                        String tmp = "/data/local/tmp/rootterm-install.apk";
-                        Shell.execSyncCode("cp -f " + Shell.quote(e.path) + " " + tmp
-                                + " && chmod 644 " + tmp, 60000, out);
+                    // pm install 是 system_server 在干活，SELinux 不让它读 /storage 的 fuse 路径
+                    // （avc: denied { read } … tcontext=u:object_r:fuse:s0），
+                    // 所以一律先搬到 /data/local/tmp 再装（顺带解决 xxx.apk.1 的后缀问题）
+                    final String tmp = "/data/local/tmp/rootterm-install.apk";
+                    int cpCode = Shell.execSyncCode("cp -f " + Shell.quote(e.path) + " " + tmp
+                            + " && chmod 644 " + tmp, 120000, out);
+                    if (cpCode == 0) {
                         path = tmp;
-                        out.setLength(0);
                     }
+                    out.setLength(0);
                     String q = Shell.quote(path);
                     String[] tries = {
                             "pm install -r " + q,
@@ -1680,6 +1687,7 @@ public class FileBrowserPanel extends LinearLayout {
                         all += "$ " + cmd + "\n" + out + "\n";
                         if (containsIgnoreCase(out.toString(), "Success")) {
                             final String name = e.name;
+                            Shell.execSync("rm -f " + tmp, 5000);
                             postUi(new Runnable() {
                                 @Override
                                 public void run() {
@@ -1766,26 +1774,26 @@ public class FileBrowserPanel extends LinearLayout {
             public void run() {
                 StringBuilder out = new StringBuilder();
                 String path = e.path;
-                // pm 对后缀挑剔：xxx.apk.1 这类先复制成 .apk 再装
-                if (!e.name.toLowerCase(Locale.US).endsWith(".apk")) {
-                    String tmp = "/data/local/tmp/rootterm-install.apk";
-                    String cp = "cp -f " + Shell.quote(e.path) + " " + tmp
-                            + " && chmod 644 " + tmp;
-                    int c = Shell.execSyncCode(cp, 60000, out);
-                    if (c != 0) {
-                        final String fo0 = out.toString();
-                        postUi(new Runnable() {
-                            @Override
-                            public void run() {
-                                toastLong("复制到临时目录失败：" + safeLine(fo0, -1));
-                                showTextDialog("安装失败", fo0);
-                            }
-                        });
-                        return;
-                    }
-                    path = tmp;
-                    out.setLength(0);
+                // 一律先复制到 /data/local/tmp：
+                // 1) pm install 由 system_server 执行，SELinux 不让它读 /storage 的 fuse 路径
+                // 2) xxx.apk.1 这种后缀 pm 也不认
+                String tmp = "/data/local/tmp/rootterm-install.apk";
+                String cp = "cp -f " + Shell.quote(e.path) + " " + tmp
+                        + " && chmod 644 " + tmp;
+                int c = Shell.execSyncCode(cp, 120000, out);
+                if (c != 0) {
+                    final String fo0 = out.toString();
+                    postUi(new Runnable() {
+                        @Override
+                        public void run() {
+                            toastLong("复制到临时目录失败：" + safeLine(fo0, -1));
+                            showTextDialog("安装失败", fo0);
+                        }
+                    });
+                    return;
                 }
+                path = tmp;
+                out.setLength(0);
 
                 // 逐级降级尝试：不同 ROM / 状态对参数的接受程度不一样，
                 // 常见 255 失败换一种方式就能过
