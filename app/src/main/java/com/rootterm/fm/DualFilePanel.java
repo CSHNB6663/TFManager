@@ -40,6 +40,7 @@ public class DualFilePanel extends LinearLayout implements FileBrowserPanel.Host
     private final FileBrowserPanel leftPane;
     private final FileBrowserPanel rightPane;
     private final View splitter;
+    private TextView pasteBtn;
     private final TextView backBtn;
     private final TextView forwardBtn;
     private final TextView plusBtn;
@@ -86,6 +87,8 @@ public class DualFilePanel extends LinearLayout implements FileBrowserPanel.Host
         backBtn = navButton(ctx, "‹");
         forwardBtn = navButton(ctx, "›");
         plusBtn = navButton(ctx, "+");
+        pasteBtn = navButton(ctx, "📋");
+        pasteBtn.setVisibility(GONE);   // 剪贴板有内容才显示
         swapBtn = navButton(ctx, "⇄");
         upBtn = navButton(ctx, "↑");
 
@@ -98,6 +101,7 @@ public class DualFilePanel extends LinearLayout implements FileBrowserPanel.Host
         bottom.addView(backBtn);
         bottom.addView(forwardBtn);
         bottom.addView(plusBtn);
+        bottom.addView(pasteBtn);
         bottom.addView(swapBtn);
         bottom.addView(upBtn);
         addView(bottom);
@@ -125,6 +129,14 @@ public class DualFilePanel extends LinearLayout implements FileBrowserPanel.Host
                 if (activePane != null) {
                     // ＋ 集合了原 ⋮ 的全部功能（新建 / 排序 / 隐藏 / 搜索 / 单双栏 / 交换）
                     activePane.showHeaderMenu();
+                }
+            }
+        });
+        pasteBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (activePane != null) {
+                    activePane.pasteFromClipboard();
                 }
             }
         });
@@ -248,12 +260,31 @@ public class DualFilePanel extends LinearLayout implements FileBrowserPanel.Host
         return activePane != null ? activePane : leftPane;
     }
 
+    @Override
+    public void onClipboardChanged() {
+        updatePasteBtn();
+    }
+
     public void onPaneActivated(FileBrowserPanel pane) {
         if (pane == null) {
             return;
         }
         activePane = pane;
         applyActive();
+        updatePasteBtn();
+    }
+
+    /** 剪贴板有内容时显示底栏粘贴按钮。 */
+    public void updatePasteBtn() {
+        if (pasteBtn == null) {
+            return;
+        }
+        try {
+            String clip = FileBrowserPanel.getClipboardPreview();
+            pasteBtn.setVisibility(clip == null ? GONE : VISIBLE);
+            pasteBtn.setText(FileBrowserPanel.isClipboardCut() ? "📌剪" : "📋贴");
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

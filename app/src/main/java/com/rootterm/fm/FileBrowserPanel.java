@@ -301,6 +301,9 @@ public class FileBrowserPanel extends LinearLayout {
 
     /** 双栏容器（DualFilePanel）回调。 */
     public interface Host {
+        /** 剪贴板变化（复制/剪切/粘贴完成），双栏刷新底栏粘贴按钮。 */
+        void onClipboardChanged();
+
         void onToggleDual();
 
         void onSwap();
@@ -350,7 +353,7 @@ public class FileBrowserPanel extends LinearLayout {
         activeBar = new View(ctx);
         activeBar.setBackgroundColor(F_ROOT);
         activeBar.setVisibility(active ? VISIBLE : GONE);
-        addView(activeBar, new LinearLayout.LayoutParams(MATCH, dpI(2)));
+        addView(activeBar, new LinearLayout.LayoutParams(MATCH, dpI(4)));
 
         updateStats();
         reload();
@@ -394,6 +397,7 @@ public class FileBrowserPanel extends LinearLayout {
         pathText.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                activate();
                 promptPath();
             }
         });
@@ -2334,10 +2338,13 @@ public class FileBrowserPanel extends LinearLayout {
                 } else if ("复制".equals(label)) {
                     sClip = e.path;
                     sCut = false;
-                    toast("已复制：" + e.name);
+                    toast("已复制：" + e.name + "，到目标栏点底部「📋贴」");
+                    notifyClipboard();
                 } else if ("剪切".equals(label)) {
                     sClip = e.path;
+                    notifyClipboard();
                     sCut = true;
+                    notifyClipboard();
                     toast("已剪切：" + e.name);
                 } else if ("粘贴".equals(label)) {
                     paste();
@@ -2494,6 +2501,38 @@ public class FileBrowserPanel extends LinearLayout {
 
     // ------------------------------------------------------------ 复制 / 粘贴 / 删除 / chmod
 
+    private void notifyClipboard() {
+        if (host != null) {
+            try {
+                host.onClipboardChanged();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 剪贴板有内容时返回简短预览（供双栏底栏按钮显示），空返回 null。 */
+    public static String getClipboardPreview() {
+        if (sClip == null || sClip.length() == 0) {
+            return null;
+        }
+        String[] parts = sClip.split("\n");
+        String first = parts[0];
+        int slash = first.lastIndexOf('/');
+        String name = slash >= 0 ? first.substring(slash + 1) : first;
+        return (parts.length > 1 ? parts.length + " 项 · " : "") + name;
+    }
+
+    /** 剪贴板当前是否为剪切模式。 */
+    public static boolean isClipboardCut() {
+        return sCut;
+    }
+
+    /** 供双栏底栏「粘贴」按钮调用：作用于本栏。 */
+    public void pasteFromClipboard() {
+        activate();
+        paste();
+    }
+
     /** 粘贴：支持单路径与批量（\n 分隔的多路径）。 */
     private void paste() {
         if (sClip == null || sClip.isEmpty()) {
@@ -2546,6 +2585,7 @@ public class FileBrowserPanel extends LinearLayout {
                 }
                 if (cut) {
                     sClip = null;
+                    notifyClipboard();
                     sCut = false;
                 }
                 final int fok = ok, ffail = fail;
@@ -2628,6 +2668,7 @@ public class FileBrowserPanel extends LinearLayout {
                             toastLong(cut ? "已移动" : "已复制");
                             if (cut) {
                                 sClip = null;
+                    notifyClipboard();
                                 sCut = false;
                             }
                             reload();
@@ -3472,6 +3513,7 @@ public class FileBrowserPanel extends LinearLayout {
             sb.append(p).append('\n');
         }
         sClip = sb.toString().trim();
+        notifyClipboard();
         sCut = cut;
         toastLong((cut ? "已剪切 " : "已复制 ") + mSelected.size() + " 项，到目标目录点「粘贴」");
         setSelectMode(false);
