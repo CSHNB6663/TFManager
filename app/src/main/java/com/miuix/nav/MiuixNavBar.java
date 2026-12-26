@@ -92,13 +92,13 @@ public class MiuixNavBar extends FrameLayout {
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         addView(mPill, plp);
 
-        mMotion = new MotionOverlay(c);
-        mPill.addView(mMotion, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         mInner = new FrameLayout(c);
         mInner.setClipChildren(false);
         mPill.addView(mInner, new FrameLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        mMotion = new MotionOverlay(c);
+        mPill.addView(mMotion, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         // 选中指示块：一块独立的液态玻璃（连续圆角）
         mIndicator = MiuixGlass.pill(c);
