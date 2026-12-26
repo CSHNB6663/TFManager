@@ -948,11 +948,11 @@ public final class NavMotionPainter {
         if (style <= 0 || style > 10 || w <= 0 || h <= 0) return;
         // 映射到原 JS 的 1440 坐标：底座中心 X=720，原底座宽约 1180，
         // 所以 scale = 真实按钮行宽 / 1180；再平移到中心对齐。
-        float refW = 1180f;
-        float scale = w / refW;
-        float b = sat(t) * (28f / 60f * 6.8f); // 60fps / pulseT(60/128) ≈ 2.133 beat/s，约 1.2 秒
+        // 以原 JS 底座高 ~250 为基准，按真实按钮行高度缩放，
+        // 5 入口设计中心 ±580 映射到 4 入口真实行宽内（不铺满整条超宽胶囊）。
+        float scale = h / 250f;
+        float b = sat(t) * (28f / 60f * 6.8f);
         c.save();
-        // mInner 的宽高即 4 入口真实宽度，映射到 5 入口原设计中心
         c.translate(w / 2f, h / 2f);
         c.scale(scale, scale);
         switch (style) {
