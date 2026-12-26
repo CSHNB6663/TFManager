@@ -50,10 +50,8 @@ public class MiuixNavBar extends FrameLayout {
     }
 
     private final List<Item> mItems = new ArrayList<Item>();
-    private final MiuixGlass mPill;
     private final FrameLayout mInner;
     private final LinearLayout mRow;
-    private final MiuixGlass mIndicator;
     private MotionOverlay mMotion;
     private int mMotionStyle = 0;
     private int mMotionFrom = 0;
@@ -76,46 +74,14 @@ public class MiuixNavBar extends FrameLayout {
         mActiveColor = MiuixTheme.primary();
         mInactiveColor = 0xFF3A3F45;
 
-        // 胶囊本体：液态玻璃
-        mPill = MiuixGlass.pill(c);
-        mPill.capsule(true);          // 真胶囊：两端是正半圆，不是超椭圆的方圆形
-        mPill.radiusDp(120);          // 半径超过高度一半时按高度一半收敛
-        mPill.paddingDp(12, 8, 12, 8);
-        // 浅色页面上要能看出是一颗悬浮胶囊：
-        //   半透明白底 + 下缘可见的暗棱边 + 投影，否则白底白条等于隐形。
-        // 不透明白：半透明时底下的页面文字会被磨砂压成一条条横线，看着很脏
-        boolean dark = ThemeColors.isDark(c);
-        mPill.tint(dark ? 0xFF2A2E35 : 0xFFFFFFFF, dark ? 0xFF22262B : 0xFFF6F7F9);
-        mPill.rim(dark ? 0x33FFFFFF : 0xB3FFFFFF, dark ? 0x66FFFFFF : 0x33000000);
-        mPill.specular(false);
-        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        addView(mPill, plp);
-
+        // 夏夏第37期原生 Canvas 动效层（铺满底栏，原版液态玻璃胶囊已移除）
         mInner = new FrameLayout(c);
         mInner.setClipChildren(false);
-        mPill.addView(mInner, new FrameLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        addView(mInner, new FrameLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         mMotion = new MotionOverlay(c);
-        mPill.addView(mMotion, new FrameLayout.LayoutParams(
+        addView(mMotion, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        // 选中指示块：一块独立的液态玻璃（连续圆角）
-        mIndicator = MiuixGlass.pill(c);
-        mIndicator.capsule(true);     // 选中块同样用真胶囊
-        mIndicator.specular(true);
-        MiuixMaterial im = MiuixMaterial.preset(c, MiuixMaterial.Preset.CLEAR);
-        im.tintTop = MiuixMaterial.withAlpha(mIndicatorColor, 0xFF);
-        im.tintBottom = MiuixMaterial.withAlpha(mIndicatorColor, 0xF0);
-        im.rimLight = 0xCCFFFFFF;
-        im.rimDark = 0x1A3482FF;
-        im.specular = 0x4DFFFFFF;
-        im.thicknessDp = 1f;
-        mIndicator.material(im);
-        mIndicator.setVisibility(View.INVISIBLE);
-        mIndicator.setClickable(false);
-        mIndicator.setFocusable(false);
-        mInner.addView(mIndicator, new FrameLayout.LayoutParams(0, 0));
 
         mRow = new LinearLayout(c);
         mRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -124,24 +90,18 @@ public class MiuixNavBar extends FrameLayout {
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
     }
 
-    /** 磨砂底：抓取页面内容（整页拉伸，仅兜底用）。 */
+    /** 兼容旧调用：动效层自绘，不再抓页面磨砂底。 */
     public void captureBackdrop(View src) {
-        mPill.captureBackdrop(src);
     }
 
-    /** 磨砂底：只抓胶囊背后那块，空间正确。 */
     public void captureBackdropRegion(View src) {
-        mPill.captureBackdropRegion(src, 14f);
     }
 
-    /** 设置磨砂底来源并抓一帧（只抓一次，不周期重抓）。 */
     public void autoBackdrop(View behind) {
-        mPill.autoBackdrop(behind);
     }
 
-    /** 页面内容变化（滚动停止、切换页）后刷新一帧磨砂底。 */
     public void refreshBackdrop() {
-        mPill.refreshBackdrop();
+        invalidate();
     }
 
     public MiuixNavBar listener(Listener l) {
@@ -153,19 +113,13 @@ public class MiuixNavBar extends FrameLayout {
         mIndicatorColor = indicator;
         mActiveColor = active;
         mInactiveColor = inactive;
-        MiuixMaterial im = mIndicator.material();
-        im.tintTop = MiuixMaterial.withAlpha(indicator, 0xFF);
-        im.tintBottom = MiuixMaterial.withAlpha(indicator, 0xF0);
-        im.rimLight = ThemeColors.isDark(getContext()) ? 0x33FFFFFF : 0xCCFFFFFF;
-        im.rimDark = 0x14000000;
-        mIndicator.material(im);
         styleAll();
         return this;
     }
 
-    /** 暴露玻璃本体，供外部（如主界面）挂模糊/动画。 */
-    public MiuixGlass glass() {
-        return mPill;
+    /** 兼容旧调用：返回动效承载容器。 */
+    public View glass() {
+        return this;
     }
 
     /** 添加一个导航项。 */
@@ -237,7 +191,7 @@ public class MiuixNavBar extends FrameLayout {
             @Override
             public void run() {
                 styleAll();
-                moveIndicator(false);
+                
             }
         });
         return this;
@@ -276,7 +230,7 @@ public class MiuixNavBar extends FrameLayout {
             @Override
             public void run() {
                 styleAll();
-                moveIndicator(false);
+                
             }
         });
     }
@@ -309,13 +263,6 @@ public class MiuixNavBar extends FrameLayout {
                 it.view.setMinimumWidth(MiuixTheme.dp(getContext(), 72));
             }
         }
-        if (mPill != null) {
-            if (on) {
-                mPill.paddingDp(8, 8, 8, 8);
-            } else {
-                mPill.paddingDp(12, 8, 12, 8);
-            }
-        }
         for (int i = 0; i < mItems.size(); i++) {
             Item it = mItems.get(i);
             if (it.view == null) {
@@ -329,18 +276,12 @@ public class MiuixNavBar extends FrameLayout {
                 it.view.setClickable(true);
             }
         }
-        if (mPill != null) {
-            mPill.setOnTouchListener(on ? null : mDragListener);
-        }
-        if (on) {
-            mIndicator.setVisibility(View.GONE);
-        } else {
-            mIndicator.setVisibility(View.VISIBLE);
+        setOnTouchListener(on ? null : mDragListener);
+        if (!on) {
             post(new Runnable() {
                 @Override
                 public void run() {
                     styleAll();
-                    moveIndicator(false);
                 }
             });
         }
@@ -395,7 +336,7 @@ public class MiuixNavBar extends FrameLayout {
             playMotion(prev, index);
         }
         styleAll();
-        moveIndicator(true);
+        
         if (notify && mListener != null && changed) {
             mListener.onSelect(index);
         }
@@ -424,16 +365,12 @@ public class MiuixNavBar extends FrameLayout {
                 return;
             }
             float t = Math.min(1f, elapsed / 520f);
-            // mInner 的 left/top 是相对 mPill 的；MotionOverlay 是 mPill 的直接子 View，
-            // 所以传给 Painter 的坐标要带上 mInner 的偏移，才能对齐真实按钮槽位。
-            // 不能按整个超宽胶囊均分，否则动画块会偏到右侧空白处、尺寸也偏大。
-            int w = mInner.getWidth();
-            int h = mInner.getHeight();
+            int w = getWidth();
+            int h = getHeight();
             if (w <= 0 || h <= 0) {
                 return;
             }
             canvas.save();
-            canvas.translate(mInner.getLeft(), mInner.getTop());
             if (w <= 0 || h <= 0) {
                 return;
             }
@@ -443,62 +380,6 @@ public class MiuixNavBar extends FrameLayout {
                     com.rootterm.fm.ThemeColors.ACCENT);
             canvas.restore();
         }
-    }
-
-    // ---------------------------------------------------------------- 指示块
-
-    private void moveIndicator(boolean animate) {
-        if (mSelected < 0 || mSelected >= mItems.size()) {
-            return;
-        }
-        final View target = mItems.get(mSelected).view;
-        final int l = target.getLeft();
-        final int t = target.getTop();
-        final int r = target.getRight();
-        final int b = target.getBottom();
-        if (r - l <= 0 || b - t <= 0) {
-            return;
-        }
-        FrameLayout.LayoutParams lp =
-                (FrameLayout.LayoutParams) mIndicator.getLayoutParams();
-        final int cl = lp.leftMargin;
-        final int ct = lp.topMargin;
-        final int cr = cl + lp.width;
-        final int cb = ct + lp.height;
-
-        mIndicator.setVisibility(View.VISIBLE);
-        if (!animate) {
-            applyIndicator(l, t, r, b);
-            return;
-        }
-        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(220);
-        a.setInterpolator(new DecelerateInterpolator(1.6f));
-        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override
-            public void onAnimationUpdate(ValueAnimator anim) {
-                float f = anim.getAnimatedFraction();
-                applyIndicator(
-                        (int) (cl + (l - cl) * f),
-                        (int) (ct + (t - ct) * f),
-                        (int) (cr + (r - cr) * f),
-                        (int) (cb + (b - cb) * f));
-            }
-        });
-        a.start();
-    }
-
-    private void applyIndicator(int l, int t, int r, int b) {
-        FrameLayout.LayoutParams lp =
-                (FrameLayout.LayoutParams) mIndicator.getLayoutParams();
-        lp.width = Math.max(1, r - l);
-        lp.height = Math.max(1, b - t);
-        lp.leftMargin = l;
-        lp.topMargin = t;
-        mIndicator.setLayoutParams(lp);
-        // 连续圆角半径跟着高度走，保持胶囊/超椭圆观感
-        float density = getContext().getResources().getDisplayMetrics().density;
-        mIndicator.radiusDp(Math.min(lp.height / 2f / density, 24f));
     }
 
     // ---------------------------------------------------------------- 样式
@@ -566,7 +447,7 @@ public class MiuixNavBar extends FrameLayout {
                                 int save = mSelected;
                                 mSelected = idx;
                                 styleAll();
-                                moveIndicator(true);
+                                
                                 mSelected = save;
                                 v.performHapticFeedback(
                                         android.view.HapticFeedbackConstants.CLOCK_TICK);
@@ -580,7 +461,7 @@ public class MiuixNavBar extends FrameLayout {
                             select(idx, true);
                         } else {
                             styleAll();
-                            moveIndicator(true);
+                            
                         }
                         mPreview = -1;
                         dragging = false;
@@ -588,7 +469,7 @@ public class MiuixNavBar extends FrameLayout {
                     }
                     case MotionEvent.ACTION_CANCEL:
                         styleAll();
-                        moveIndicator(true);
+                        
                         mPreview = -1;
                         dragging = false;
                         return true;
@@ -597,6 +478,6 @@ public class MiuixNavBar extends FrameLayout {
                 }
             }
         };
-        mPill.setOnTouchListener(mDragListener);
+        setOnTouchListener(mDragListener);
     }
 }
