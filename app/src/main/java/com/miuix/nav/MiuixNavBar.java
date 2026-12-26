@@ -2,6 +2,7 @@ package com.miuix.nav;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -53,6 +54,11 @@ public class MiuixNavBar extends FrameLayout {
     private final FrameLayout mInner;
     private final LinearLayout mRow;
     private final MiuixGlass mIndicator;
+    private MotionOverlay mMotion;
+    private int mMotionStyle = 0;
+    private int mMotionFrom = 0;
+    private long mMotionStart = 0;
+    private final android.os.Handler mMotionHandler = new android.os.Handler();
 
     private Listener mListener;
     private int mSelected;
@@ -86,6 +92,9 @@ public class MiuixNavBar extends FrameLayout {
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         addView(mPill, plp);
 
+        mMotion = new MotionOverlay(c);
+        mPill.addView(mMotion, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         mInner = new FrameLayout(c);
         mInner.setClipChildren(false);
         mPill.addView(mInner, new FrameLayout.LayoutParams(
@@ -339,12 +348,52 @@ public class MiuixNavBar extends FrameLayout {
     }
 
     /** 选中某项。 */
+    /** 设置底栏动效样式（0=原版，1~10=夏夏第37期十款）。 */
+    public void setMotionStyle(int style) {
+        mMotionStyle = style;
+        if (mMotion != null) {
+            mMotion.invalidate();
+        }
+    }
+
+    public int getMotionStyle() {
+        return mMotionStyle;
+    }
+
+    /** 播放一次选中动效。 */
+    private void playMotion(int from, int to) {
+        if (mMotionStyle <= 0 || mMotion == null || mOrbMode) {
+            return;
+        }
+        mMotionFrom = from;
+        mMotionStart = System.currentTimeMillis();
+        mMotionHandler.removeCallbacksAndMessages(null);
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (mMotion == null) {
+                    return;
+                }
+                float t = (System.currentTimeMillis() - mMotionStart) / 520f;
+                mMotion.invalidate();
+                if (t < 1.1f) {
+                    mMotionHandler.postDelayed(this, 16);
+                }
+            }
+        };
+        mMotionHandler.post(tick);
+    }
+
     public void select(int index, boolean notify) {
         if (index < 0 || index >= mItems.size()) {
             return;
         }
         boolean changed = index != mSelected;
+        int prev = mSelected;
         mSelected = index;
+        if (changed) {
+            playMotion(prev, index);
+        }
         styleAll();
         moveIndicator(true);
         if (notify && mListener != null && changed) {
@@ -354,6 +403,37 @@ public class MiuixNavBar extends FrameLayout {
 
     public int selected() {
         return mSelected;
+    }
+
+    /** 底栏动效自绘层（夏夏第37期十款）。 */
+    private final class MotionOverlay extends View {
+        MotionOverlay(Context c) {
+            super(c);
+            setClickable(false);
+            setFocusable(false);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (mMotionStyle <= 0 || mMotionStart == 0 || mOrbMode) {
+                return;
+            }
+            long elapsed = System.currentTimeMillis() - mMotionStart;
+            if (elapsed > 620) {
+                return;
+            }
+            float t = Math.min(1f, elapsed / 520f);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            com.rootterm.fm.NavMotionPainter.draw(canvas, w, h, mMotionStyle,
+                    mMotionFrom, mSelected, t, mItems.size(),
+                    com.rootterm.fm.ThemeColors.isDark(getContext()),
+                    com.rootterm.fm.ThemeColors.ACCENT);
+        }
     }
 
     // ---------------------------------------------------------------- 指示块
