@@ -424,8 +424,16 @@ public class MiuixNavBar extends FrameLayout {
                 return;
             }
             float t = Math.min(1f, elapsed / 520f);
-            int w = getWidth();
-            int h = getHeight();
+            // mInner 的 left/top 是相对 mPill 的；MotionOverlay 是 mPill 的直接子 View，
+            // 所以传给 Painter 的坐标要带上 mInner 的偏移，才能对齐真实按钮槽位。
+            // 不能按整个超宽胶囊均分，否则动画块会偏到右侧空白处、尺寸也偏大。
+            int w = mInner.getWidth();
+            int h = mInner.getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            canvas.save();
+            canvas.translate(mInner.getLeft(), mInner.getTop());
             if (w <= 0 || h <= 0) {
                 return;
             }
@@ -433,6 +441,7 @@ public class MiuixNavBar extends FrameLayout {
                     mMotionFrom, mSelected, t, mItems.size(),
                     com.rootterm.fm.ThemeColors.isDark(getContext()),
                     com.rootterm.fm.ThemeColors.ACCENT);
+            canvas.restore();
         }
     }
 
