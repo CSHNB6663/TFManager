@@ -371,17 +371,16 @@ public class MiuixNavBar extends FrameLayout {
                 return;
             }
             canvas.save();
-            // 严格裁在真实胶囊底栏区域内，绝不溢出到页面正文
+            // 严格裁在整条胶囊底栏内（不是只裁 mInner），动画可用全宽且不溢出页面正文
             int left = mInner.getLeft();
             int top = mInner.getTop();
-            int iw = mInner.getWidth();
-            int ih = mInner.getHeight();
+            int iw = getWidth();
+            int ih = getHeight();
             android.graphics.Path clip = new android.graphics.Path();
-            clip.addRoundRect(new android.graphics.RectF(left, top, left + iw, top + ih),
-                    ih / 2f, ih / 2f, android.graphics.Path.Direction.CW);
+            clip.addRoundRect(new android.graphics.RectF(0, 0, w, h),
+                    h / 2f, h / 2f, android.graphics.Path.Direction.CW);
             canvas.clipPath(clip);
-            canvas.translate(left, top);
-            com.rootterm.fm.NavMotionPainter.draw(canvas, iw, ih, mMotionStyle,
+            com.rootterm.fm.NavMotionPainter.draw(canvas, w, h, mMotionStyle,
                     mMotionFrom, mSelected, t, mItems.size(),
                     com.rootterm.fm.ThemeColors.isDark(getContext()),
                     com.rootterm.fm.ThemeColors.ACCENT);
