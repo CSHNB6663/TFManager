@@ -50,6 +50,10 @@ public class MiuixNavBar extends FrameLayout {
     public MiuixNavBar(Context c) {
         super(c);
         setClipToPadding(false);
+        // 底栏是固定尺寸的悬浮胶囊，WRAP_CONTENT 下 MATCH_PARENT 子 View 会量成 0 高
+        float dens = getResources().getDisplayMetrics().density;
+        setMinimumWidth((int) ((4 * 72 + 24) * dens));
+        setMinimumHeight((int) (72 * dens));
         mNav = new NavView(c);
         addView(mNav, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
@@ -235,6 +239,16 @@ public class MiuixNavBar extends FrameLayout {
             int n = mItems.size();
             float dens = getResources().getDisplayMetrics().density;
             return n * 72f * dens + 24f * dens;
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            float dens = getResources().getDisplayMetrics().density;
+            int w = (int) ((4 * 72 + 24) * dens);
+            int h = (int) (72 * dens);
+            setMeasuredDimension(
+                    resolveSizeAndState(w, widthSpec, 0),
+                    resolveSizeAndState(h, heightSpec, 0));
         }
 
         @Override
