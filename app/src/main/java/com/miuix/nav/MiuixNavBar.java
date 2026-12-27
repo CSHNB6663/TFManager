@@ -11,7 +11,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
-import com.rootterm.fm.CouiTheme;
 import com.rootterm.fm.ThemeColors;
 
 import java.util.ArrayList;
@@ -43,6 +42,8 @@ public class MiuixNavBar extends FrameLayout {
 
     private final List<Item> mItems = new ArrayList<Item>();
     private final NavView mNav;
+    private int mActiveColor = 0xFF3482FF;
+    private int mInactiveColor = 0xFF17181B;
     private Listener mListener;
     private int mSelected;
     private int mPreview = -1;
@@ -78,6 +79,8 @@ public class MiuixNavBar extends FrameLayout {
     }
 
     public MiuixNavBar colors(int indicator, int active, int inactive) {
+        mActiveColor = active;
+        mInactiveColor = inactive;
         mNav.invalidate();
         return this;
     }
@@ -272,8 +275,8 @@ public class MiuixNavBar extends FrameLayout {
             float slot = 70 * d;
             float startX = (w - (pad * 2 + slot * n + gap * (n - 1))) / 2f + pad;
             float cy = h / 2f;
-            int fgSelected = dark ? 0xE6FFFFFF : 0xE6000000;
-            int fgUnselected = dark ? 0xB8FFFFFF : 0xB8000000;
+            int fgSelected = mActiveColor;
+            int fgUnselected = mInactiveColor;
 
             for (int i = 0; i < n; i++) {
                 Item it = mItems.get(i);
@@ -308,23 +311,12 @@ public class MiuixNavBar extends FrameLayout {
             mClip.addRoundRect(new RectF(x, y, x + w, y + h), r, r, Path.Direction.CW);
             mPaint.setShader(null);
             mPaint.setStyle(Paint.Style.FILL);
-            if (dark) {
-                mPaint.setColor(0xB3262626);
-            } else {
-                mPaint.setColor(0x99F5F5F5);
-            }
+            // 沿用原 Miuix 液态玻璃胶囊配色：浅色纯白 + 暗棱边，深色 2A2E35 + 亮棱边
+            mPaint.setColor(dark ? 0xFF2A2E35 : 0xFFFFFFFF);
             c.drawPath(mClip, mPaint);
-            // 顶部光晕：firstColor 0xB3666666 COLOR_DODGE 近似
-            Paint sh = new Paint(Paint.ANTI_ALIAS_FLAG);
-            sh.setShader(new android.graphics.LinearGradient(0, y, 0, y + h,
-                    new int[]{dark ? 0x1AFFFFFF : 0x66FFFFFF, 0x00000000},
-                    null, android.graphics.Shader.TileMode.CLAMP));
-            sh.setStyle(Paint.Style.FILL);
-            c.drawPath(mClip, sh);
-            // 轮廓光棱边：edgeAlpha 0.8/0.25
             mPaint.setStyle(Paint.Style.STROKE);
             mPaint.setStrokeWidth(Math.max(1f, 1f * density()));
-            mPaint.setColor(dark ? 0xCCFFFFFF : 0x40FFFFFF);
+            mPaint.setColor(dark ? 0x66FFFFFF : 0x33000000);
             c.drawPath(mClip, mPaint);
         }
 

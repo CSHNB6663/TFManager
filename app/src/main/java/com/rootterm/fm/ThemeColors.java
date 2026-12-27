@@ -164,33 +164,31 @@ public final class ThemeColors {
     public static void init(Context ctx) {
         sDark = isDark(ctx);
         if (sDark) {
-            // COUI CouiPresets.Dark + CouiColor.Night.BLUE
-            ACCENT = CouiTheme.NIGHT_BLUE;
+            ACCENT = 0xFF3482FF;
             ACCENT_CONTAINER = 0xFF263D5F;
             ON_ACCENT = 0xFFFFFFFF;
             ON_ACCENT_CONTAINER = 0xFFBBD5FF;
-            SURFACE = CouiTheme.DARK_SURFACE;
-            CARD = CouiTheme.DARK_CARD;
-            BG_TOP = CouiTheme.DARK_BACKGROUND;
-            BG_BOTTOM = CouiTheme.DARK_BACKGROUND;
-            SURFACE_VARIANT = 0xFF2A2A2A;
-            TEXT = 0xE6FFFFFF;
-            DIM = 0x8AFFFFFF;
-            OUTLINE = 0x33FFFFFF;
+            SURFACE = 0xFF1C1E22;
+            CARD = 0xF21C1E22;
+            BG_TOP = 0xFF1C1E22;
+            BG_BOTTOM = 0xFF16181B;
+            SURFACE_VARIANT = 0xFF24272C;
+            TEXT = 0xFFECEFF1;
+            DIM = 0xFF9AA0A6;
+            OUTLINE = 0xFF33363B;
         } else {
-            // COUI CouiPresets.Light + CouiColor.Day.BLUE
-            ACCENT = CouiTheme.DAY_BLUE;
+            ACCENT = 0xFF3482FF;
             ACCENT_CONTAINER = 0xFFE8F0FF;
             ON_ACCENT = 0xFFFFFFFF;
             ON_ACCENT_CONTAINER = 0xFF0B4A9E;
-            SURFACE = CouiTheme.LIGHT_CARD;
-            CARD = CouiTheme.LIGHT_CARD;
-            BG_TOP = CouiTheme.LIGHT_BACKGROUND;
-            BG_BOTTOM = CouiTheme.LIGHT_BACKGROUND;
-            SURFACE_VARIANT = 0xFFF5F5F5;
-            TEXT = 0xE6000000;
-            DIM = 0x8A000000;
-            OUTLINE = 0x1F000000;
+            SURFACE = 0xFFF1F5FC;
+            CARD = 0xF2FFFFFF;
+            BG_TOP = 0xFFF1F5FC;
+            BG_BOTTOM = 0xFFE6EDF9;
+            SURFACE_VARIANT = 0xFFF2F3F5;
+            TEXT = 0xFF191919;
+            DIM = 0xFF8A8F98;
+            OUTLINE = 0xFFF0F1F3;
         }
     }
 
