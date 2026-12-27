@@ -2377,23 +2377,6 @@ public class MainActivity extends Activity {
         // ---------------- 外观（miuix-preference） ----------------
         page.addView(gap(14));
         MiuixPreference.Group look = MiuixPreference.group(this, "外观");
-        // 深色模式：点击循环切换「跟随系统 / 浅色 / 深色」，重启生效。
-        final int navStyle = uiPrefs().getInt("nav_motion", 0);
-        look.clickRow("底栏动效", "夏夏第37期 · 10 种底部导航（点按切换）",
-                navStyle == 0 ? "原版" : NavMotionPainter.NAMES[navStyle],
-                new MiuixPreference.OnClick() {
-                    @Override
-                    public void onClick(View v) {
-                        int cur = uiPrefs().getInt("nav_motion", 0);
-                        int next = (cur + 1) % (NavMotionPainter.NAMES.length);
-                        uiPrefs().edit().putInt("nav_motion", next).apply();
-                        if (mMiuixNav != null) {
-                            mMiuixNav.setMotionStyle(next);
-                        }
-                        toast("底栏动效：" + NavMotionPainter.NAMES[next]);
-                        refreshSettingsPage();
-                    }
-                });
         look.clickRow("深色模式", "跟随系统 / 浅色 / 深色（重启生效）",
                 darkModeName(ThemeColors.darkMode(this)),
                 new MiuixPreference.OnClick() {
