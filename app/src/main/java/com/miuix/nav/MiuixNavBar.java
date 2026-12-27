@@ -85,8 +85,9 @@ public class MiuixNavBar extends FrameLayout {
         //   半透明白底 + 下缘可见的暗棱边 + 投影，否则白底白条等于隐形。
         // 不透明白：半透明时底下的页面文字会被磨砂压成一条条横线，看着很脏
         boolean dark = ThemeColors.isDark(c);
-        mPill.tint(dark ? 0xFF2A2E35 : 0xFFFFFFFF, dark ? 0xFF22262B : 0xFFF6F7F9);
-        mPill.rim(dark ? 0x33FFFFFF : 0xB3FFFFFF, dark ? 0x66FFFFFF : 0x33000000);
+        // COUI CouiNavigationBarDefaults.material
+        mPill.tint(dark ? 0xCC262626 : 0xF5FFFFFF, dark ? 0xB3262626 : 0x99F5F5F5);
+        mPill.rim(dark ? 0xCCFFFFFF : 0x40FFFFFF, dark ? 0x33FFFFFF : 0x1F000000);
         mPill.specular(false);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);

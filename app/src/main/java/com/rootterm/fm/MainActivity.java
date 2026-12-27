@@ -2864,7 +2864,7 @@ public class MainActivity extends Activity {
 
 
 
-        TextView foot = UiConfig.text(this, "TF管理终端 · Miuix 玻璃风格", 10.5f, 0xFFA0A4AB);
+        TextView foot = UiConfig.text(this, "TF管理终端 · COUI 凝光视效", 10.5f, 0xFFA0A4AB);
         foot.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

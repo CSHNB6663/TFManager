@@ -150,7 +150,8 @@ public class MiuixGlass extends FrameLayout {
             p.addRoundRect(new android.graphics.RectF(0, 0, w, h), r, r, Path.Direction.CW);
             return p;
         }
-        return Squircle.path(w, h, radiusPx);
+        return com.rootterm.fm.CouiTheme.shapePath(0, 0, w, h, radiusPx,
+                com.rootterm.fm.CouiTheme.CORNER_WEIGHT);
     }
 
     // ---------------------------------------------------------------- 材质
