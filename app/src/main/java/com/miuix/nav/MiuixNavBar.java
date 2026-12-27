@@ -1,76 +1,147 @@
 package com.miuix.nav;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
+import com.miuix.glass.MiuixGlass;
+import com.miuix.material.MiuixMaterial;
 import com.rootterm.fm.ThemeColors;
+import com.miuix.ui.MiuixTheme;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * COUI NavigationBar —— 移植自 ItosEO/COUI-Kit
- * {@code coui/src/main/java/com/itos/coui/navigation/NavigationBar.kt}（MPL 2.0）。
+ * miuix-nav：底部液态玻璃导航条。
  *
- * <p>官方参数：胶囊高 56dp、左右内边距 12dp、项间距 8dp、项高 48dp、
- * 图标 24dp、图标与文字间距 2dp、文字 10sp Medium；
- * 选中色 E6 黑/白（230/255），未选中 B8 黑/白（184/255）；
- * 胶囊材质 COUI CouiNavigationBarDefaults.material。</p>
- *
- * <p>底部导航的 4 个入口、点击/拖动预选、角标、圆球模式保持与宿主兼容。</p>
+ * <p>对应上游 {@code miuix-nav} 模块，本实现完全建立在 {@code miuix-glass} 上：</p>
+ * <ul>
+ *   <li>整条胶囊是一块 {@link MiuixGlass#pill} 液态玻璃（磨砂底 + 折射 + 镜面 + 棱边）；</li>
+ *   <li>选中指示块也是一块玻璃：超椭圆连续圆角、主色染色、独立镜面光带；</li>
+ *   <li>图标由 {@code miuix-icons} 提供，选中态用主色；</li>
+ *   <li>支持点击切换与「按住左右拖动、松手停在哪就切到哪」；</li>
+ *   <li>{@link #autoBackdrop(View)} 让玻璃持续跟随背后页面内容。</li>
+ * </ul>
  */
 public class MiuixNavBar extends FrameLayout {
 
+    /** 选择回调。 */
     public interface Listener {
         void onSelect(int index);
     }
 
-    public static final class Item {
-        public String title;
-        public int iconRes;
-        public String badgeText;
-        public int badgeColor = 0xFF3482FF;
+    private static final class Item {
+        LinearLayout view;
+        ImageView icon;
+        TextView label;
+        TextView badge;
+        View.OnClickListener clickListener;
+        String title;
+        int iconRes;
     }
 
     private final List<Item> mItems = new ArrayList<Item>();
-    private final NavView mNav;
-    private int mActiveColor = 0xFF3482FF;
-    private int mInactiveColor = 0xFF17181B;
+    private final MiuixGlass mPill;
+    private final FrameLayout mInner;
+    private final LinearLayout mRow;
+    private final MiuixGlass mIndicator;
+    private MotionOverlay mMotion;
+    private int mMotionStyle = 0;
+    private int mMotionFrom = 0;
+    private long mMotionStart = 0;
+    private final android.os.Handler mMotionHandler = new android.os.Handler();
+
     private Listener mListener;
     private int mSelected;
     private int mPreview = -1;
-    private boolean mOrbMode;
-    private long mPreviewStart = 0;
+
+    private int mIndicatorColor;
+    private int mActiveColor;
+    private int mInactiveColor;
 
     public MiuixNavBar(Context c) {
         super(c);
         setClipToPadding(false);
-        mNav = new NavView(c);
-        addView(mNav, new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        setOnTouchListener(mTouch);
+
+        mIndicatorColor = MiuixTheme.primaryContainer();
+        mActiveColor = MiuixTheme.primary();
+        mInactiveColor = 0xFF3A3F45;
+
+        // 胶囊本体：液态玻璃
+        mPill = MiuixGlass.pill(c);
+        mPill.capsule(true);          // 真胶囊：两端是正半圆，不是超椭圆的方圆形
+        mPill.radiusDp(120);          // 半径超过高度一半时按高度一半收敛
+        mPill.paddingDp(12, 8, 12, 8);
+        // 浅色页面上要能看出是一颗悬浮胶囊：
+        //   半透明白底 + 下缘可见的暗棱边 + 投影，否则白底白条等于隐形。
+        // 不透明白：半透明时底下的页面文字会被磨砂压成一条条横线，看着很脏
+        boolean dark = ThemeColors.isDark(c);
+        mPill.tint(dark ? 0xFF2A2E35 : 0xFFFFFFFF, dark ? 0xFF22262B : 0xFFF6F7F9);
+        mPill.rim(dark ? 0x33FFFFFF : 0xB3FFFFFF, dark ? 0x66FFFFFF : 0x33000000);
+        mPill.specular(false);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        addView(mPill, plp);
+
+        mInner = new FrameLayout(c);
+        mInner.setClipChildren(false);
+        mPill.addView(mInner, new FrameLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        mMotion = new MotionOverlay(c);
+        mPill.addView(mMotion, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        // 选中指示块：一块独立的液态玻璃（连续圆角）
+        mIndicator = MiuixGlass.pill(c);
+        mIndicator.capsule(true);     // 选中块同样用真胶囊
+        mIndicator.specular(true);
+        MiuixMaterial im = MiuixMaterial.preset(c, MiuixMaterial.Preset.CLEAR);
+        im.tintTop = MiuixMaterial.withAlpha(mIndicatorColor, 0xFF);
+        im.tintBottom = MiuixMaterial.withAlpha(mIndicatorColor, 0xF0);
+        im.rimLight = 0xCCFFFFFF;
+        im.rimDark = 0x1A3482FF;
+        im.specular = 0x4DFFFFFF;
+        im.thicknessDp = 1f;
+        mIndicator.material(im);
+        mIndicator.setVisibility(View.INVISIBLE);
+        mIndicator.setClickable(false);
+        mIndicator.setFocusable(false);
+        mInner.addView(mIndicator, new FrameLayout.LayoutParams(0, 0));
+
+        mRow = new LinearLayout(c);
+        mRow.setOrientation(LinearLayout.HORIZONTAL);
+        mRow.setGravity(Gravity.CENTER);
+        mInner.addView(mRow, new FrameLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
     }
 
-    /** 兼容旧调用：COUI 底栏自绘，不抓磨砂底。 */
+    /** 磨砂底：抓取页面内容（整页拉伸，仅兜底用）。 */
     public void captureBackdrop(View src) {
+        mPill.captureBackdrop(src);
     }
 
+    /** 磨砂底：只抓胶囊背后那块，空间正确。 */
     public void captureBackdropRegion(View src) {
+        mPill.captureBackdropRegion(src, 14f);
     }
 
+    /** 设置磨砂底来源并抓一帧（只抓一次，不周期重抓）。 */
     public void autoBackdrop(View behind) {
+        mPill.autoBackdrop(behind);
     }
 
+    /** 页面内容变化（滚动停止、切换页）后刷新一帧磨砂底。 */
     public void refreshBackdrop() {
-        mNav.invalidate();
+        mPill.refreshBackdrop();
     }
 
     public MiuixNavBar listener(Listener l) {
@@ -79,256 +150,453 @@ public class MiuixNavBar extends FrameLayout {
     }
 
     public MiuixNavBar colors(int indicator, int active, int inactive) {
+        mIndicatorColor = indicator;
         mActiveColor = active;
         mInactiveColor = inactive;
-        mNav.invalidate();
+        MiuixMaterial im = mIndicator.material();
+        im.tintTop = MiuixMaterial.withAlpha(indicator, 0xFF);
+        im.tintBottom = MiuixMaterial.withAlpha(indicator, 0xF0);
+        im.rimLight = ThemeColors.isDark(getContext()) ? 0x33FFFFFF : 0xCCFFFFFF;
+        im.rimDark = 0x14000000;
+        mIndicator.material(im);
+        styleAll();
         return this;
     }
 
-    public View glass() {
-        return this;
+    /** 暴露玻璃本体，供外部（如主界面）挂模糊/动画。 */
+    public MiuixGlass glass() {
+        return mPill;
     }
 
-    public void installDrag() {
-    }
-
+    /** 添加一个导航项。 */
     public MiuixNavBar addItem(String title, int iconRes) {
         Item it = new Item();
         it.title = title;
         it.iconRes = iconRes;
+
+        LinearLayout item = new LinearLayout(getContext());
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(MiuixTheme.dp(getContext(), 15), MiuixTheme.dp(getContext(), 9),
+                MiuixTheme.dp(getContext(), 15), MiuixTheme.dp(getContext(), 9));
+        item.setMinimumWidth(MiuixTheme.dp(getContext(), 72));
+
+        // 图标外套一层 FrameLayout，右上角挂角标
+        FrameLayout iconWrap = new FrameLayout(getContext());
+        ImageView icon = new ImageView(getContext());
+        if (iconRes != 0) {
+            icon.setImageResource(iconRes);
+        }
+        iconWrap.addView(icon, new FrameLayout.LayoutParams(
+                MiuixTheme.dp(getContext(), 23), MiuixTheme.dp(getContext(), 23),
+                Gravity.CENTER));
+
+        TextView badge = new TextView(getContext());
+        badge.setTextSize(9.5f);
+        badge.setTextColor(0xFFFFFFFF);
+        badge.setGravity(Gravity.CENTER);
+        badge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                MiuixTheme.dp(getContext(), 16), MiuixTheme.dp(getContext(), 16),
+                Gravity.TOP | Gravity.END);
+        iconWrap.addView(badge, blp);
+        item.addView(iconWrap, new LinearLayout.LayoutParams(
+                MiuixTheme.dp(getContext(), 26), MiuixTheme.dp(getContext(), 26)));
+
+        TextView label = new TextView(getContext());
+        label.setText(title);
+        label.setTextSize(11.5f);
+        label.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = MiuixTheme.dp(getContext(), 4);
+        item.addView(label, tlp);
+
+        it.view = item;
+        it.icon = icon;
+        it.label = label;
+        it.badge = badge;
+
+        final int index = mItems.size();
+        it.clickListener = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                select(index, true);
+            }
+        };
+        item.setOnClickListener(it.clickListener);
+
         mItems.add(it);
-        if (mItems.size() == 1) mSelected = 0;
+        mRow.addView(item, new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+
+        if (mItems.size() == 1) {
+            mSelected = 0;
+        }
         post(new Runnable() {
             @Override
             public void run() {
-                mNav.invalidate();
+                styleAll();
+                moveIndicator(false);
             }
         });
         return this;
     }
 
+    /** 给某一项挂右上角角标（空字符串 = 隐藏）。 */
     public MiuixNavBar badge(int index, String text) {
         return badge(index, text, 0xFF3482FF);
     }
 
     public MiuixNavBar badge(int index, String text, int bgColor) {
-        if (index < 0 || index >= mItems.size()) return this;
-        Item it = mItems.get(index);
-        it.badgeText = text;
-        it.badgeColor = bgColor;
-        mNav.invalidate();
+        if (index < 0 || index >= mItems.size()) {
+            return this;
+        }
+        TextView b = mItems.get(index).badge;
+        if (b == null) {
+            return this;
+        }
+        if (text == null || text.length() == 0) {
+            b.setVisibility(View.GONE);
+            return this;
+        }
+        b.setText(text);
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        g.setColor(bgColor);
+        b.setBackground(g);
+        b.setVisibility(View.VISIBLE);
         return this;
     }
 
+    /** 展开动画结束后重新摆正选中块（此时 item 的几何才是最终的）。 */
     public void refreshIndicator() {
-        mNav.invalidate();
+        post(new Runnable() {
+            @Override
+            public void run() {
+                styleAll();
+                moveIndicator(false);
+            }
+        });
     }
 
+    /** 圆球模式（目录管理页左下那个小球）：只留当前项的图标，其他项与文字隐藏。 */
+    private boolean mOrbMode;
+
     public void setOrbMode(boolean on) {
+        if (mOrbMode == on) {
+            return;
+        }
         mOrbMode = on;
-        mNav.invalidate();
+        int hpad = MiuixTheme.dp(getContext(), 15);
+        int vpad = MiuixTheme.dp(getContext(), 9);
+        for (int i = 0; i < mItems.size(); i++) {
+            Item it = mItems.get(i);
+            boolean sel = (i == mSelected);
+            if (it.view == null) {
+                continue;
+            }
+            it.view.setVisibility(on ? (sel ? View.VISIBLE : View.GONE) : View.VISIBLE);
+            if (it.label != null) {
+                it.label.setVisibility(on ? View.GONE : View.VISIBLE);
+            }
+            if (on) {
+                it.view.setPadding(0, 0, 0, 0);
+                it.view.setMinimumWidth(0);
+            } else {
+                it.view.setPadding(hpad, vpad, hpad, vpad);
+                it.view.setMinimumWidth(MiuixTheme.dp(getContext(), 72));
+            }
+        }
+        if (mPill != null) {
+            if (on) {
+                mPill.paddingDp(8, 8, 8, 8);
+            } else {
+                mPill.paddingDp(12, 8, 12, 8);
+            }
+        }
+        for (int i = 0; i < mItems.size(); i++) {
+            Item it = mItems.get(i);
+            if (it.view == null) {
+                continue;
+            }
+            if (on) {
+                it.view.setOnClickListener(null);
+                it.view.setClickable(false);
+            } else {
+                it.view.setOnClickListener(it.clickListener);
+                it.view.setClickable(true);
+            }
+        }
+        if (mPill != null) {
+            mPill.setOnTouchListener(on ? null : mDragListener);
+        }
+        if (on) {
+            mIndicator.setVisibility(View.GONE);
+        } else {
+            mIndicator.setVisibility(View.VISIBLE);
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    styleAll();
+                    moveIndicator(false);
+                }
+            });
+        }
         requestLayout();
     }
 
-    /** 兼容旧调用：COUI 底栏选中态由 selectedColor / 图标与文字 alpha 表达。 */
+    /** 选中某项。 */
+    /** 设置底栏动效样式（0=原版，1~10=夏夏第37期十款）。 */
     public void setMotionStyle(int style) {
-        mNav.invalidate();
+        mMotionStyle = style;
+        if (mMotion != null) {
+            mMotion.invalidate();
+        }
     }
 
     public int getMotionStyle() {
-        return 0;
+        return mMotionStyle;
+    }
+
+    /** 播放一次选中动效。 */
+    private void playMotion(int from, int to) {
+        if (mMotionStyle <= 0 || mMotion == null || mOrbMode) {
+            return;
+        }
+        mMotionFrom = from;
+        mMotionStart = System.currentTimeMillis();
+        mMotionHandler.removeCallbacksAndMessages(null);
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (mMotion == null) {
+                    return;
+                }
+                float t = (System.currentTimeMillis() - mMotionStart) / 520f;
+                mMotion.invalidate();
+                if (t < 1.1f) {
+                    mMotionHandler.postDelayed(this, 16);
+                }
+            }
+        };
+        mMotionHandler.post(tick);
     }
 
     public void select(int index, boolean notify) {
-        if (index < 0 || index >= mItems.size()) return;
+        if (index < 0 || index >= mItems.size()) {
+            return;
+        }
         boolean changed = index != mSelected;
+        int prev = mSelected;
         mSelected = index;
-        mPreview = -1;
-        mNav.invalidate();
-        if (notify && mListener != null && changed) mListener.onSelect(index);
+        if (changed) {
+            playMotion(prev, index);
+        }
+        styleAll();
+        moveIndicator(true);
+        if (notify && mListener != null && changed) {
+            mListener.onSelect(index);
+        }
     }
 
     public int selected() {
         return mSelected;
     }
 
-    private int indexAt(float x) {
-        int n = mItems.size();
-        if (n <= 0) return -1;
-        float pad = 12f * density();
-        float gap = 8f * density();
-        float slot = 70f * density();
-        float total = pad * 2 + slot * n + gap * (n - 1);
-        float left = (getWidth() - total) / 2f + pad;
-        int idx = (int) Math.floor((x - left) / (slot + gap));
-        if (idx < 0) idx = 0;
-        if (idx >= n) idx = n - 1;
-        return idx;
-    }
-
-    private float density() {
-        return getResources().getDisplayMetrics().density;
-    }
-
-    /** COUI NavigationBar 拖动预选 + 松手切页 + 触感。 */
-    private final OnTouchListener mTouch = new OnTouchListener() {
-        private float downX;
-        private boolean dragging;
-        private int downItem;
-        private boolean leftDownItem;
-
-        @Override
-        public boolean onTouch(View v, MotionEvent e) {
-            if (mOrbMode) return false;
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    downX = e.getX();
-                    dragging = false;
-                    downItem = indexAt(e.getX());
-                    leftDownItem = false;
-                    mPreview = -1;
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    if (Math.abs(e.getX() - downX) > 6f * density()) dragging = true;
-                    if (dragging) {
-                        int idx = indexAt(e.getX());
-                        if (idx != downItem) leftDownItem = true;
-                        if (idx >= 0 && idx != (mPreview >= 0 ? mPreview : mSelected)) {
-                            mPreview = idx;
-                            mPreviewStart = System.currentTimeMillis();
-                            mNav.invalidate();
-                            if (leftDownItem) {
-                                v.performHapticFeedback(
-                                        android.view.HapticFeedbackConstants.CLOCK_TICK);
-                            }
-                        }
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP: {
-                    int idx = indexAt(e.getX());
-                    int target = idx;
-                    if (target < 0) target = mSelected;
-                    mPreview = -1;
-                    dragging = false;
-                    select(target, true);
-                    return true;
-                }
-                case MotionEvent.ACTION_CANCEL:
-                    mPreview = -1;
-                    dragging = false;
-                    mNav.invalidate();
-                    return true;
-                default:
-                    return false;
-            }
-        }
-    };
-
-    /** 唯一绘制视图：严格按 COUI NavigationBar 几何与配色绘制胶囊与 4 入口。 */
-    private final class NavView extends View {
-        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path mClip = new Path();
-
-        NavView(Context c) {
+    /** 底栏动效自绘层（夏夏第37期十款）。 */
+    private final class MotionOverlay extends View {
+        MotionOverlay(Context c) {
             super(c);
             setClickable(false);
             setFocusable(false);
         }
 
         @Override
-        protected void onMeasure(int widthSpec, int heightSpec) {
-            float d = density();
-            int w = (int) ((24 + 70 * 4 + 8 * 3) * d);
-            int h = (int) (56 * d);
-            setMeasuredDimension(
-                    resolveSizeAndState(w, widthSpec, 0),
-                    resolveSizeAndState(h, heightSpec, 0));
-        }
-
-        @Override
         protected void onDraw(Canvas canvas) {
-            int w = getWidth(), h = getHeight();
-            int n = mItems.size();
-            if (w <= 0 || h <= 0 || n <= 0) return;
-            boolean dark = ThemeColors.isDark(getContext());
-            float d = density();
-            int preview = mPreview >= 0 ? mPreview : mSelected;
-
-            canvas.save();
-            if (mOrbMode) {
-                // 目录管理页左下圆球模式
-                float r = Math.min(w, h) / 2f;
-                drawCapsule(canvas, 0, 0, w, h, r, dark);
-                Item it = mItems.get(Math.min(mSelected, n - 1));
-                drawIcon(canvas, it.iconRes, w / 2f, h / 2f, 24 * d,
-                        dark ? 0xE6FFFFFF : 0xE6000000);
-                canvas.restore();
+            super.onDraw(canvas);
+            if (mMotionStyle <= 0 || mMotionStart == 0 || mOrbMode) {
                 return;
             }
-
-            // COUI 胶囊：高 56dp，CouiCapsuleShape（真胶囊）
-            drawCapsule(canvas, 0, 0, w, h, h / 2f, dark);
-
-            // COUI 默认 showSelectionIndicator=false；按压预览由透明压感体现，这里不画额外胶囊。
-            float pad = 12 * d;
-            float gap = 8 * d;
-            float slot = 70 * d;
-            float startX = (w - (pad * 2 + slot * n + gap * (n - 1))) / 2f + pad;
-            float cy = h / 2f;
-            int fgSelected = mActiveColor;
-            int fgUnselected = mInactiveColor;
-
-            for (int i = 0; i < n; i++) {
-                Item it = mItems.get(i);
-                float cx = startX + i * (slot + gap) + slot / 2f;
-                boolean sel = i == preview;
-                int color = sel ? fgSelected : fgUnselected;
-                drawIcon(canvas, it.iconRes, cx, cy - 7.5f * d, 24 * d, color);
-                mPaint.setShader(null);
-                mPaint.setStyle(Paint.Style.FILL);
-                mPaint.setColor(color);
-                mPaint.setTextSize(10 * d);
-                mPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                mPaint.setTextAlign(Paint.Align.CENTER);
-                Paint.FontMetrics fm = mPaint.getFontMetrics();
-                canvas.drawText(it.title, cx,
-                        cy + 15f * d - (fm.ascent + fm.descent) / 2f, mPaint);
-                if (it.badgeText != null && it.badgeText.length() > 0) {
-                    float bx = cx + 12 * d, by = cy - 14 * d;
-                    mPaint.setColor(it.badgeColor);
-                    canvas.drawCircle(bx, by, 8 * d, mPaint);
-                    mPaint.setColor(Color.WHITE);
-                    mPaint.setTextSize(9 * d);
-                    canvas.drawText(it.badgeText, bx, by - (fm.ascent + fm.descent) / 2f, mPaint);
-                }
+            long elapsed = System.currentTimeMillis() - mMotionStart;
+            if (elapsed > 620) {
+                return;
             }
+            float t = Math.min(1f, elapsed / 520f);
+            // mInner 的 left/top 是相对 mPill 的；MotionOverlay 是 mPill 的直接子 View，
+            // 所以传给 Painter 的坐标要带上 mInner 的偏移，才能对齐真实按钮槽位。
+            // 不能按整个超宽胶囊均分，否则动画块会偏到右侧空白处、尺寸也偏大。
+            int w = mInner.getWidth();
+            int h = mInner.getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            canvas.save();
+            canvas.translate(mInner.getLeft(), mInner.getTop());
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            com.rootterm.fm.NavMotionPainter.draw(canvas, w, h, mMotionStyle,
+                    mMotionFrom, mSelected, t, mItems.size(),
+                    com.rootterm.fm.ThemeColors.isDark(getContext()),
+                    com.rootterm.fm.ThemeColors.ACCENT);
             canvas.restore();
         }
+    }
 
-        /** COUI CouiNavigationBarDefaults.material + 轮廓光棱边。 */
-        private void drawCapsule(Canvas c, float x, float y, float w, float h, float r, boolean dark) {
-            mClip.reset();
-            mClip.addRoundRect(new RectF(x, y, x + w, y + h), r, r, Path.Direction.CW);
-            mPaint.setShader(null);
-            mPaint.setStyle(Paint.Style.FILL);
-            // 沿用原 Miuix 液态玻璃胶囊配色：浅色纯白 + 暗棱边，深色 2A2E35 + 亮棱边
-            mPaint.setColor(dark ? 0xFF2A2E35 : 0xFFFFFFFF);
-            c.drawPath(mClip, mPaint);
-            mPaint.setStyle(Paint.Style.STROKE);
-            mPaint.setStrokeWidth(Math.max(1f, 1f * density()));
-            mPaint.setColor(dark ? 0x66FFFFFF : 0x33000000);
-            c.drawPath(mClip, mPaint);
-        }
+    // ---------------------------------------------------------------- 指示块
 
-        private void drawIcon(Canvas c, int res, float cx, float cy, float size, int color) {
-            if (res == 0) return;
-            android.graphics.drawable.Drawable dr =
-                    getResources().getDrawable(res, getContext().getTheme());
-            if (dr == null) return;
-            dr.setBounds((int) (cx - size / 2), (int) (cy - size / 2),
-                    (int) (cx + size / 2), (int) (cy + size / 2));
-            dr.setTint(color);
-            dr.draw(c);
+    private void moveIndicator(boolean animate) {
+        if (mSelected < 0 || mSelected >= mItems.size()) {
+            return;
         }
+        final View target = mItems.get(mSelected).view;
+        final int l = target.getLeft();
+        final int t = target.getTop();
+        final int r = target.getRight();
+        final int b = target.getBottom();
+        if (r - l <= 0 || b - t <= 0) {
+            return;
+        }
+        FrameLayout.LayoutParams lp =
+                (FrameLayout.LayoutParams) mIndicator.getLayoutParams();
+        final int cl = lp.leftMargin;
+        final int ct = lp.topMargin;
+        final int cr = cl + lp.width;
+        final int cb = ct + lp.height;
+
+        mIndicator.setVisibility(View.VISIBLE);
+        if (!animate) {
+            applyIndicator(l, t, r, b);
+            return;
+        }
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(220);
+        a.setInterpolator(new DecelerateInterpolator(1.6f));
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator anim) {
+                float f = anim.getAnimatedFraction();
+                applyIndicator(
+                        (int) (cl + (l - cl) * f),
+                        (int) (ct + (t - ct) * f),
+                        (int) (cr + (r - cr) * f),
+                        (int) (cb + (b - cb) * f));
+            }
+        });
+        a.start();
+    }
+
+    private void applyIndicator(int l, int t, int r, int b) {
+        FrameLayout.LayoutParams lp =
+                (FrameLayout.LayoutParams) mIndicator.getLayoutParams();
+        lp.width = Math.max(1, r - l);
+        lp.height = Math.max(1, b - t);
+        lp.leftMargin = l;
+        lp.topMargin = t;
+        mIndicator.setLayoutParams(lp);
+        // 连续圆角半径跟着高度走，保持胶囊/超椭圆观感
+        float density = getContext().getResources().getDisplayMetrics().density;
+        mIndicator.radiusDp(Math.min(lp.height / 2f / density, 24f));
+    }
+
+    // ---------------------------------------------------------------- 样式
+
+    private void styleAll() {
+        for (int i = 0; i < mItems.size(); i++) {
+            boolean active = i == mSelected;
+            Item it = mItems.get(i);
+            int color = active ? mActiveColor : mInactiveColor;
+            if (it.icon != null) {
+                it.icon.setColorFilter(color);
+                it.icon.setAlpha(1f);
+            }
+            if (it.label != null) {
+                it.label.setTextColor(color);
+                it.label.setTypeface(null, active
+                        ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                it.label.setAlpha(active ? 1f : 0.78f);
+            }
+        }
+    }
+
+    private int indexAt(float x) {
+        int best = -1;
+        float bestD = Float.MAX_VALUE;
+        for (int i = 0; i < mItems.size(); i++) {
+            View v = mItems.get(i).view;
+            if (x >= v.getLeft() && x <= v.getRight()) {
+                return i;
+            }
+            float cx = (v.getLeft() + v.getRight()) / 2f;
+            float d = Math.abs(x - cx);
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** 拖动切页：按住左右滑，松手停在哪就切到哪。 */
+    private OnTouchListener mDragListener;
+
+    public void installDrag() {
+        mDragListener = new OnTouchListener() {
+            private float downX;
+            private boolean dragging;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getX();
+                        dragging = false;
+                        mPreview = mSelected;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        if (Math.abs(e.getX() - downX) > MiuixTheme.dp(getContext(), 6)) {
+                            dragging = true;
+                        }
+                        if (dragging) {
+                            int idx = indexAt(e.getX());
+                            if (idx >= 0 && idx != mPreview) {
+                                mPreview = idx;
+                                int save = mSelected;
+                                mSelected = idx;
+                                styleAll();
+                                moveIndicator(true);
+                                mSelected = save;
+                                v.performHapticFeedback(
+                                        android.view.HapticFeedbackConstants.CLOCK_TICK);
+                            }
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        int idx = indexAt(e.getX());
+                        if (idx >= 0) {
+                            select(idx, true);
+                        } else {
+                            styleAll();
+                            moveIndicator(true);
+                        }
+                        mPreview = -1;
+                        dragging = false;
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL:
+                        styleAll();
+                        moveIndicator(true);
+                        mPreview = -1;
+                        dragging = false;
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        };
+        mPill.setOnTouchListener(mDragListener);
     }
 }
